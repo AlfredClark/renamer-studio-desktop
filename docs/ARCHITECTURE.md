@@ -9,12 +9,12 @@
 ## 技术栈与关键约定
 
 - **前端框架：** SvelteKit + Svelte，SPA 模式（`adapter-static` + `fallback: index.html`，`ssr = false`）。
-- **UI / 样式：** shadcn-svelte（nova / neutral）+ Tailwind CSS v4（`@tailwindcss/vite` + `tailwind-merge` / `tailwind-variants` / `tw-animate-css`）；图标 `@lucide/svelte`，字体 `@fontsource-variable/geist`；主题经 `mode-watcher` + `layout.css` 的 `.dark` 变体；配色经 `themes.css` 的 `[data-color-theme]` 11 套配色主题（10 命名加默认 `neutral` 回落，暗色须用 `:root.dark[data-color-theme]` 显式组合）；`cn()` 合并类名。
-- **前端插件：** `@tauri-apps/api` + `@tauri-apps/plugin-log`（日志上报）/ `@tauri-apps/plugin-opener` / `@tauri-apps/plugin-deep-link` / `tauri-plugin-system-fonts-api`（系统字体探测）。
+- **UI / 样式：** shadcn-svelte（nova / neutral）+ Tailwind CSS v4（`@tailwindcss/vite` + `tailwind-merge` / `tailwind-variants` / `tw-animate-css`）+ paneforge（resizable 双栏布局）；图标 `@lucide/svelte`，字体 `@fontsource-variable/geist`；主题经 `mode-watcher` + `layout.css` 的 `.dark` 变体；配色经 `themes.css` 的 `[data-color-theme]` 11 套配色主题（10 命名加默认 `neutral` 回落，暗色须用 `:root.dark[data-color-theme]` 显式组合）；`cn()` 合并类名。
+- **前端插件：** `@tauri-apps/api` + `@tauri-apps/plugin-log`（日志上报）/ `@tauri-apps/plugin-opener` / `@tauri-apps/plugin-deep-link` / `@tauri-apps/plugin-dialog`（文件选择）/ `tauri-plugin-system-fonts-api`（系统字体探测）。
 - **前后端契约：** tauri-specta + `specta` / `specta-typescript`；Rust 侧 `#[tauri::command]` + `#[specta::specta]` 导出类型，生成物 `src/libs/commands/bindings.ts`（禁手改，但需要提交）。
 - **国际化：** 前端 Paraglide（策略 `localStorage` + `baseLocale`，CLI 为 `@inlang/cli`）；后端 rust-i18n（`src-tauri/locales/*.yml`，`fallback = "en"`）。
 - **后端：** Tauri v2 + Rust（`edition = "2024"`，工具链由 `rust-toolchain.toml` 锁定，`tauri-build` 构建脚本）。
-- **后端插件：** `opener` / `store` / `log` / `os` / `updater` / `autostart` / `window-state` / `system-fonts` / `single-instance` / `deep-link` / `clipboard-manager` / `global-shortcut`——依次对应外部打开、持久化（`config.json` 存 `locale`）、日志、系统语言与平台信息采集（`tauri-plugin-os` 仅作 Rust 库使用）、自动更新 / 开机自启 / 窗口状态（仅非移动端启用）、系统字体探测（`plugins/system_fonts.rs`）、单实例（二次启动聚焦 + 深链参数转发，仅桌面端）、深链协议（`plugins.deep-link.desktop.schemes`）、剪贴板纯文本、显示应用全局快捷键（配置驱动动态注册，仅桌面端、无前端直调）。
+- **后端插件：** `opener` / `store` / `log` / `os` / `dialog` / `updater` / `autostart` / `window-state` / `system-fonts` / `single-instance` / `deep-link` / `clipboard-manager` / `global-shortcut`——依次对应外部打开、持久化（`config.json` 存 `locale`）、日志、系统语言与平台信息采集（`tauri-plugin-os` 仅作 Rust 库使用）、文件选择框（`dialog:allow-open` 最小授权，仅 `open` 命令）、自动更新 / 开机自启 / 窗口状态（仅非移动端启用）、系统字体探测（`plugins/system_fonts.rs`）、单实例（二次启动聚焦 + 深链参数转发，仅桌面端）、深链协议（`plugins.deep-link.desktop.schemes`）、剪贴板纯文本、显示应用全局快捷键（配置驱动动态注册，仅桌面端、无前端直调）。
 - **后端支撑：** `serde` / `serde_json` + `chrono`（UTC 时间）+ `log` 门面 + `thiserror` / `anyhow`（统一错误 `CommandError` / `CommandResult`）。
 - **构建 / 质量：** Vite（固定端口 `1420`）+ `svelte-check` 严格 TS 检查 + ESLint / Prettier + vitest；包管理器 `pnpm`（`engines.node >= 26`）；`pnpm-lock.yaml` 与 `Cargo.lock` 均提交。
 - **部署：** GitHub Actions + Tauri bundler；入口 `.github/workflows/ci.yml`（质量门禁）、`release.yml`（打包发布）。
@@ -42,7 +42,7 @@ renamer-studio-desktop/
 │   │   ├── +layout.ts              # ssr = false（SPA 模式）；配置水合不在 load()（invoke 接不进 event.fetch），见 +layout.svelte 挂载期后台水合
 │   │   ├── (main)/                 # 分组路由（括号不进 URL）：常规页面分组，独享布局容器
 │   │   │   ├── +layout.svelte      # 分组布局：LayoutContainer 包裹，特殊页另起分组即可绕开布局
-│   │   │   ├── +page.svelte        # 占位首页：布局骨架验证起点，业务在此开发
+│   │   │   ├── +page.svelte        # 首页：批量重命名工作台（规则序列 + 文件列表 + 实时预览）
 │   │   │   ├── about/              # 关于页（应用 / 项目 / 平台分组 + 更新面板；页面组件在 `_components/`）
 │   │   │   └── settings/           # 完整设置页（通用 + 外观 + 快捷键 + 重置；页面组件在 `_components/`，超过 ~8 个分组时按分组建子目录）
 │   │   └── layout.css              # Tailwind v4 入口与 shadcn-svelte 主题令牌（含 .dark 暗色变体与 --app-font-* 外观变量）
