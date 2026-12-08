@@ -1,21 +1,22 @@
 {
-  "name": "tauri-desktop-template",
-  "version": "0.5.0",
-  "description": "Desktop application development template based on Tauri and Svelte.",
+  "name": "renamer-studio-desktop",
+  "version": "0.1.0",
+  "description": "Advanced renamer desktop application.",
   "license": "GPL-3.0-only",
   "author": "Alfred Clark",
-  "homepage": "https://github.com/alfredclark/tauri-desktop-template",
+  "homepage": "https://github.com/AlfredClark/renamer-studio-desktop",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/alfredclark/tauri-desktop-template.git"
+    "url": "git+https://github.com/AlfredClark/renamer-studio-desktop.git"
   },
   "bugs": {
-    "url": "https://github.com/alfredclark/tauri-desktop-template/issues"
+    "url": "https://github.com/AlfredClark/renamer-studio-desktop/issues"
   },
   "keywords": [
     "tauri",
     "desktop",
-    "template"
+    "renamer",
+    "studio"
   ],
   "type": "module",
   "imports": {

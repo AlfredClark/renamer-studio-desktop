@@ -1,17 +1,17 @@
 [package]
-name = "tauri-desktop-template"
-version = "0.5.0"
+name = "renamer-studio-desktop"
+version = "0.1.0"
 edition = "2024"
 authors = ["Alfred Clark"]
-description = "Desktop application development template based on Tauri and Svelte."
-repository = "https://github.com/AlfredClark/tauri-desktop-template"
-keywords = ["tauri", "desktop", "template"]
+description = "Advanced renamer desktop application."
+repository = "https://github.com/AlfredClark/renamer-studio-desktop"
+keywords = ["tauri", "desktop", "renamer", "studio"]
 categories = ["gui"]
 readme = "../README.md"
 license = "GPL-3.0-only"
 
 [lib]
-name = "tauri_desktop_template_lib"
+name = "renamer_studio_desktop_lib"
 crate-type = ["rlib"]
 
 [lints]
