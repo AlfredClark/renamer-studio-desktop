@@ -88,6 +88,16 @@ ids: string[] } |
 /**  相关文件标识 */
 ids: string[] };
 
+/**  前后缀公共参数：作用于主名 */
+export type AffixParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  固定文本：空时整条跳过 */
+	text: string,
+};
+
 /**  应用报告：预检中止或逐项执行结果 */
 export type ApplyReport = ApplyReport_Serialize | ApplyReport_Deserialize;
 
@@ -334,6 +344,18 @@ export type FindReplaceParams = {
 	matchCase: boolean,
 };
 
+/**  插入公共参数：作用于主名 */
+export type InsertParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  插入位置：0 表示开头，-1 表示结尾，超出范围贴靠两端 */
+	position: number,
+	/**  插入文本：空时整条跳过 */
+	text: string,
+};
+
 /**  应用支持的语言 */
 export type Locale = "en" | "zh-CN";
 
@@ -368,7 +390,7 @@ export type PreviewRow = {
 	conflicts: NameConflict[],
 };
 
-/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串 */
+/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接 */
 export type RenameRule = 
 /**  常规查找规则 */
 {
@@ -377,7 +399,19 @@ export type RenameRule =
 /**  正则查找规则 */
 {
 	type: "regex-replace",
-} & FindReplaceParams;
+} & FindReplaceParams | 
+/**  添加前缀规则 */
+{
+	type: "add-prefix",
+} & AffixParams | 
+/**  添加后缀规则 */
+{
+	type: "add-suffix",
+} & AffixParams | 
+/**  插入字符规则 */
+{
+	type: "insert-text",
+} & InsertParams;
 
 /**  单条规则的可用性：非法正则或含不支持的替换符时应用被阻止 */
 export type RuleValidity = {

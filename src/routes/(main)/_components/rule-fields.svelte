@@ -1,6 +1,6 @@
 <script lang="ts">
-  // 规则参数表单：常规与正则查找共用查找替换输入与区分大小写开关；
-  // 可用性由后端预览报告给出（非法正则 / 不支持的替换符），前端不再自行校验。
+  // 规则参数表单：查找类共用查找替换输入与区分大小写开关，前后缀共用文本输入，
+  // 插入为位置 + 文本；可用性由后端预览报告给出，前端不再自行校验。
   import { Input } from "#components/shadcn-svelte/input";
   import { Switch } from "#components/shadcn-svelte/switch";
   import { m } from "#libs/i18n/paraglide/messages";
@@ -14,6 +14,12 @@
   }
 
   let { rule, validity, onUpdate }: Props = $props();
+
+  /** 数字输入回落：非法输入保持旧值，小数向下取整 */
+  function toNumber(raw: string, fallback: number): number {
+    const value = Number(raw);
+    return Number.isFinite(value) ? Math.floor(value) : fallback;
+  }
 </script>
 
 {#if rule.type === "plain-replace" || rule.type === "regex-replace"}
@@ -51,5 +57,39 @@
     {:else if validity?.unsupportedReplacement}
       <p class="text-xs text-destructive">{m.rename_unsupported_replacement()}</p>
     {/if}
+  </div>
+{:else if rule.type === "add-prefix" || rule.type === "add-suffix"}
+  <div class="flex flex-col gap-2">
+    <label class="flex flex-col gap-1 text-xs">
+      {m.rename_text()}
+      <Input
+        value={rule.text}
+        placeholder={m.rename_affix_placeholder()}
+        oninput={(event) => onUpdate({ ...rule, text: event.currentTarget.value })}
+      />
+    </label>
+  </div>
+{:else if rule.type === "insert-text"}
+  <div class="flex flex-col gap-2">
+    <div class="grid grid-cols-2 gap-2">
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_insert_position()}
+        <Input
+          type="number"
+          value={rule.position}
+          oninput={(event) =>
+            onUpdate({ ...rule, position: toNumber(event.currentTarget.value, rule.position) })}
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_text()}
+        <Input
+          value={rule.text}
+          placeholder={m.rename_affix_placeholder()}
+          oninput={(event) => onUpdate({ ...rule, text: event.currentTarget.value })}
+        />
+      </label>
+    </div>
+    <p class="text-xs text-muted-foreground">{m.rename_insert_position_hint()}</p>
   </div>
 {/if}

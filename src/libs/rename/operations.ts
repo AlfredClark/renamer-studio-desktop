@@ -10,15 +10,19 @@ export interface OperationDef {
 /** 操作分组：一级菜单项 + 悬停展开的二级操作 */
 export interface OperationGroup {
   /** 分组标识，用于展示名映射 */
-  id: "find-replace";
+  id: "find-replace" | "add-text";
   /** 组内操作 */
   operations: OperationDef[];
 }
 
-/** 操作分组序列：首期仅查找替换分组 */
+/** 操作分组序列 */
 export const OPERATION_GROUPS: OperationGroup[] = [
   {
     id: "find-replace",
     operations: [{ type: "plain-replace" }, { type: "regex-replace" }],
+  },
+  {
+    id: "add-text",
+    operations: [{ type: "add-prefix" }, { type: "add-suffix" }, { type: "insert-text" }],
   },
 ];

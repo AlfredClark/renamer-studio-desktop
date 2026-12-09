@@ -10,6 +10,12 @@ export function ruleTypeName(type: RenameRuleType): string {
       return m.rename_rule_plain_replace();
     case "regex-replace":
       return m.rename_rule_regex_replace();
+    case "add-prefix":
+      return m.rename_rule_add_prefix();
+    case "add-suffix":
+      return m.rename_rule_add_suffix();
+    case "insert-text":
+      return m.rename_rule_insert();
   }
 }
 
@@ -18,5 +24,7 @@ export function operationGroupName(id: OperationGroup["id"]): string {
   switch (id) {
     case "find-replace":
       return m.rename_group_find_replace();
+    case "add-text":
+      return m.rename_group_add_text();
   }
 }

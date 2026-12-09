@@ -25,5 +25,17 @@ export function createRule(type: RenameRuleType, id: string): RenameRule {
       };
       return rule;
     }
+    case "add-prefix": {
+      const rule: RenameRule = { ...base, type, text: "" };
+      return rule;
+    }
+    case "add-suffix": {
+      const rule: RenameRule = { ...base, type, text: "" };
+      return rule;
+    }
+    case "insert-text": {
+      const rule: RenameRule = { ...base, type, position: -1, text: "" };
+      return rule;
+    }
   }
 }

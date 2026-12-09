@@ -4,12 +4,14 @@ import type { RenameRule as GeneratedRule } from "#libs/commands/bindings";
 
 export type {
   AbortReason,
+  AffixParams,
   ApplyReport,
   ExpectedName,
   FileApplyResult,
   FileItem,
   FileOutcome,
   FindReplaceParams,
+  InsertParams,
   NameConflict,
   PreviewReport,
   PreviewRow,

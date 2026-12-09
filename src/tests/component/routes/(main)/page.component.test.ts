@@ -82,7 +82,7 @@ function dropHandler(): DropHandler {
   return calls[0][0];
 }
 
-/** 最小预览实现：启用的字面量规则按序替换主名 */
+/** 最小预览实现：启用的规则按序作用于主名（语义近似，精确语义由 cargo test 覆盖） */
 function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
   const rows = files.map((file) => {
     const dot = file.name.lastIndexOf(".");
@@ -91,10 +91,24 @@ function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
     const next = rules
       .filter((rule) => rule.enabled)
       .reduce((current, rule) => {
-        if (rule.find === "") {
-          return current;
+        switch (rule.type) {
+          case "plain-replace":
+          case "regex-replace":
+            if (rule.find === "") return current;
+            return current.split(rule.find).join(rule.replaceWith);
+          case "add-prefix":
+            return rule.text + current;
+          case "add-suffix":
+            return current + rule.text;
+          case "insert-text": {
+            const chars = [...current];
+            const index =
+              rule.position < 0
+                ? Math.max(0, chars.length + rule.position + 1)
+                : Math.min(rule.position, chars.length);
+            return `${chars.slice(0, index).join("")}${rule.text}${chars.slice(index).join("")}`;
+          }
         }
-        return current.split(rule.find).join(rule.replaceWith);
       }, stem);
     return { id: file.id, original: file.name, preview: next + ext, conflicts: [] };
   });
@@ -260,6 +274,29 @@ describe("首页工作台", () => {
     await user.type(screen.getByLabelText("Replace with"), "x");
     expect(await screen.findByText("x.txt")).not.toBeNull();
     expect(previewNamesMock).toHaveBeenCalled();
+  });
+
+  it("添加前缀后预览实时更新", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/a.txt"] } });
+    await screen.findByText("1 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Add text")).closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    expect(await screen.findByText("Add prefix")).not.toBeNull();
+    expect(await screen.findByText("Add suffix")).not.toBeNull();
+    expect(await screen.findByText("Insert text")).not.toBeNull();
+    await user.click(screen.getByText("Add prefix"));
+    expect(await screen.findByText("1 files · 1 rules · 0 conflicts")).not.toBeNull();
+
+    await user.type(screen.getByLabelText("Text"), "x_");
+    expect(await screen.findByText("x_a.txt")).not.toBeNull();
   });
 
   it("后端预览失败保旧行并提示", async () => {

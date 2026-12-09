@@ -137,6 +137,76 @@ describe("规则序列", () => {
     expect(onAdd).toHaveBeenCalledWith("plain-replace");
   });
 
+  it("悬停添加字符分组，三个操作分别回传类型", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd,
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Add text")).closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Add prefix"));
+    expect(onAdd).toHaveBeenCalledWith("add-prefix");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup = (await screen.findByText("Add text")).closest("button");
+    await user.hover(regroup as HTMLButtonElement);
+    await user.click(await screen.findByText("Add suffix"));
+    expect(onAdd).toHaveBeenCalledWith("add-suffix");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup2 = (await screen.findByText("Add text")).closest("button");
+    await user.hover(regroup2 as HTMLButtonElement);
+    await user.click(await screen.findByText("Insert text"));
+    expect(onAdd).toHaveBeenCalledWith("insert-text");
+  });
+
+  it("插入字符表单回传位置与文本", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const insertRule: RenameRule = {
+      id: "r3",
+      enabled: true,
+      type: "insert-text",
+      position: -1,
+      text: "",
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [insertRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Position")).not.toBeNull();
+    expect(
+      screen.getByText("0 is start, -1 is end, out-of-range values clamp to the edge"),
+    ).not.toBeNull();
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "2");
+    expect(onUpdate).toHaveBeenCalledWith({ ...insertRule, position: 2 });
+  });
+
   it("开关切换回传整条规则", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();

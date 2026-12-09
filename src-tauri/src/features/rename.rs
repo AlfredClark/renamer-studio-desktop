@@ -31,7 +31,33 @@ pub struct FindReplaceParams {
     pub match_case: bool,
 }
 
-/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串
+/// 前后缀公共参数：作用于主名
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct AffixParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 固定文本：空时整条跳过
+    pub text: String,
+}
+
+/// 插入公共参数：作用于主名
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InsertParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 插入位置：0 表示开头，-1 表示结尾，超出范围贴靠两端
+    pub position: i32,
+    /// 插入文本：空时整条跳过
+    pub text: String,
+}
+
+/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum RenameRule {
@@ -39,15 +65,83 @@ pub enum RenameRule {
     PlainReplace(FindReplaceParams),
     /// 正则查找规则
     RegexReplace(FindReplaceParams),
+    /// 添加前缀规则
+    AddPrefix(AffixParams),
+    /// 添加后缀规则
+    AddSuffix(AffixParams),
+    /// 插入字符规则
+    InsertText(InsertParams),
 }
 
-/// 规则参数与正则标志
+/// 规则公共字段访问：各参数结构体的 `id` / `enabled` 统一入口，新增规则类型时实现本特征即可
+trait RuleParams {
+    /// 规则唯一标识
+    fn id(&self) -> &str;
+    /// 是否参与预览与执行
+    fn enabled(&self) -> bool;
+}
+
+impl RuleParams for FindReplaceParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for AffixParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for InsertParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+/// 规则行为：公共字段经 [`RuleParams`] 访问，语义按变体分支
 impl RenameRule {
-    /// 参数与是否为正则查找
-    const fn parts(&self) -> (&FindReplaceParams, bool) {
+    /// 公共参数访问
+    fn params(&self) -> &dyn RuleParams {
         match self {
-            Self::PlainReplace(params) => (params, false),
-            Self::RegexReplace(params) => (params, true),
+            Self::PlainReplace(params) | Self::RegexReplace(params) => params,
+            Self::AddPrefix(params) | Self::AddSuffix(params) => params,
+            Self::InsertText(params) => params,
+        }
+    }
+
+    /// 应用单条规则：空文本或非法正则时原样返回
+    fn apply(&self, stem: &str) -> String {
+        match self {
+            Self::PlainReplace(params) => apply_replace(
+                stem,
+                &params.find,
+                &params.replace_with,
+                false,
+                params.match_case,
+            ),
+            Self::RegexReplace(params) => apply_replace(
+                stem,
+                &params.find,
+                &params.replace_with,
+                true,
+                params.match_case,
+            ),
+            Self::AddPrefix(params) => apply_affix(stem, &params.text, true),
+            Self::AddSuffix(params) => apply_affix(stem, &params.text, false),
+            Self::InsertText(params) => apply_insert(stem, params.position, &params.text),
         }
     }
 }
@@ -256,6 +350,42 @@ const fn has_unsupported_replacement(replace_with: &str) -> bool {
     false
 }
 
+/// 前缀后缀拼接：空文本原样返回
+fn apply_affix(stem: &str, text: &str, is_prefix: bool) -> String {
+    if text.is_empty() {
+        return stem.to_owned();
+    }
+    if is_prefix {
+        format!("{text}{stem}")
+    } else {
+        format!("{stem}{text}")
+    }
+}
+
+/// 解析插入下标（按 Unicode 标量计）：0 表示开头，-1 表示结尾，超出范围贴靠两端
+fn resolve_insert_index(len: usize, position: i32) -> usize {
+    if position < 0 {
+        // -1 表示结尾：len - (|p| - 1)，下溢贴靠开头
+        let back = usize::try_from(position.unsigned_abs().saturating_sub(1)).unwrap_or(usize::MAX);
+        len.saturating_sub(back)
+    } else {
+        let forward = usize::try_from(position).unwrap_or(usize::MAX);
+        len.min(forward)
+    }
+}
+
+/// 指定位置插入：空文本原样返回，按 Unicode 标量切分不断字节
+fn apply_insert(stem: &str, position: i32, text: &str) -> String {
+    if text.is_empty() {
+        return stem.to_owned();
+    }
+    let index = resolve_insert_index(stem.chars().count(), position);
+    let mut chars = stem.chars();
+    let head: String = chars.by_ref().take(index).collect();
+    let tail: String = chars.collect();
+    format!("{head}{text}{tail}")
+}
+
 /// 查找替换：空查找串或非法正则时原样返回
 fn apply_replace(
     stem: &str,
@@ -324,24 +454,41 @@ fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameCon
         .collect()
 }
 
-/// 单条规则的可用性
-/// 单条规则的可用性：非法正则标 `valid: false`，含 JS 专有替换符标 `unsupported_replacement`
+/// 单条规则的可用性：正则非法标 `valid: false`，含 JS 专有替换符标 `unsupported_replacement`；
+/// 普通查找的字面串恒合法，添加前后缀与插入字符恒可用
 pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
-    let (params, is_regex) = rule.parts();
-    let valid = !is_regex || params.find.is_empty() || is_regex_valid(&params.find);
-    RuleValidity {
-        id: params.id.clone(),
-        valid,
-        unsupported_replacement: has_unsupported_replacement(&params.replace_with),
+    match rule {
+        RenameRule::PlainReplace(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: has_unsupported_replacement(&params.replace_with),
+        },
+        RenameRule::RegexReplace(params) => {
+            let valid = params.find.is_empty() || is_regex_valid(&params.find);
+            RuleValidity {
+                id: params.id.clone(),
+                valid,
+                unsupported_replacement: has_unsupported_replacement(&params.replace_with),
+            }
+        }
+        RenameRule::AddPrefix(params) | RenameRule::AddSuffix(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::InsertText(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
     }
 }
 
 /// 计算预览：启用的规则按序生效
 pub fn preview_names(files: &[FileItem], rules: &[RenameRule]) -> PreviewReport {
-    let enabled: Vec<(&FindReplaceParams, bool)> = rules
+    let enabled: Vec<&RenameRule> = rules
         .iter()
-        .map(RenameRule::parts)
-        .filter(|(params, _)| params.enabled)
+        .filter(|rule| rule.params().enabled())
         .collect();
     let mut stems: Vec<String> = Vec::with_capacity(files.len());
     let mut previews: Vec<String> = Vec::with_capacity(files.len());
@@ -349,15 +496,7 @@ pub fn preview_names(files: &[FileItem], rules: &[RenameRule]) -> PreviewReport 
         let (stem, ext) = split_stem_ext(&file.name);
         let next = enabled
             .iter()
-            .fold(stem.to_owned(), |current, (params, is_regex)| {
-                apply_replace(
-                    &current,
-                    &params.find,
-                    &params.replace_with,
-                    *is_regex,
-                    params.match_case,
-                )
-            });
+            .fold(stem.to_owned(), |current, rule| rule.apply(&current));
         stems.push(next.clone());
         previews.push(format!("{next}{ext}"));
     }
@@ -431,8 +570,7 @@ fn check_rule_usability(report: &PreviewReport, rules: &[RenameRule]) -> Option<
             !item.valid
                 && rules
                     .iter()
-                    .map(RenameRule::parts)
-                    .any(|(params, _)| params.id == item.id && params.enabled)
+                    .any(|rule| rule.params().id() == item.id && rule.params().enabled())
         })
         .map(|item| item.id.clone())
         .collect();
@@ -723,6 +861,121 @@ mod tests {
         assert_eq!(
             previews(&[file("1", "a.jpg")], &[rule]),
             vec!["a.jpg".to_owned()]
+        );
+    }
+
+    /// 前缀规则构造
+    fn prefix(id: &str, text: &str) -> RenameRule {
+        RenameRule::AddPrefix(AffixParams {
+            id: id.to_owned(),
+            enabled: true,
+            text: text.to_owned(),
+        })
+    }
+
+    /// 后缀规则构造
+    fn suffix(id: &str, text: &str) -> RenameRule {
+        RenameRule::AddSuffix(AffixParams {
+            id: id.to_owned(),
+            enabled: true,
+            text: text.to_owned(),
+        })
+    }
+
+    /// 插入规则构造
+    fn insert(id: &str, position: i32, text: &str) -> RenameRule {
+        RenameRule::InsertText(InsertParams {
+            id: id.to_owned(),
+            enabled: true,
+            position,
+            text: text.to_owned(),
+        })
+    }
+
+    #[test]
+    fn affix_rules_prepend_and_append() {
+        assert_eq!(
+            previews(&[file("1", "a.jpg")], &[prefix("p", "new_")]),
+            vec!["new_a.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "a.jpg")], &[suffix("s", "_v2")]),
+            vec!["a_v2.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn empty_affix_text_is_noop() {
+        assert_eq!(
+            previews(&[file("1", "a.jpg")], &[prefix("p", "")]),
+            vec!["a.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "a.jpg")], &[insert("i", 1, "")]),
+            vec!["a.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn insert_respects_positions() {
+        // 0 表示开头，1 表示第一个字符之后
+        assert_eq!(
+            previews(&[file("1", "abc.jpg")], &[insert("i", 0, "X")]),
+            vec!["Xabc.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "abc.jpg")], &[insert("i", 1, "X")]),
+            vec!["aXbc.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "abc.jpg")], &[insert("i", 2, "X")]),
+            vec!["abXc.jpg".to_owned()]
+        );
+        // -1 表示结尾
+        assert_eq!(
+            previews(&[file("1", "abc.jpg")], &[insert("i", -1, "X")]),
+            vec!["abcX.jpg".to_owned()]
+        );
+        // 超出范围贴靠两端
+        assert_eq!(
+            previews(&[file("1", "abc.jpg")], &[insert("i", 99, "X")]),
+            vec!["abcX.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "abc.jpg")], &[insert("i", -99, "X")]),
+            vec!["Xabc.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn insert_counts_unicode_scalars_not_bytes() {
+        assert_eq!(
+            previews(&[file("1", "文件.txt")], &[insert("i", 1, "X")]),
+            vec!["文X件.txt".to_owned()]
+        );
+    }
+
+    #[test]
+    fn affix_and_insert_compose_with_replace() {
+        let rows = previews(
+            &[file("1", "a.jpg")],
+            &[prefix("p", "x_"), insert("i", -1, "_v2")],
+        );
+        assert_eq!(rows, vec!["x_a_v2.jpg".to_owned()]);
+    }
+
+    #[test]
+    fn affix_and_insert_are_always_valid() {
+        let report = preview_names(
+            &[file("1", "a.jpg")],
+            &[prefix("p", "x"), suffix("s", "y"), insert("i", 0, "z")],
+        );
+        assert!(report.rule_validity.iter().all(|item| item.valid));
+        assert!(
+            report
+                .rule_validity
+                .iter()
+                .all(|item| !item.unsupported_replacement)
         );
     }
 

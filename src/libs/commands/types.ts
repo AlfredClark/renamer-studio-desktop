@@ -1,5 +1,6 @@
 import type {
   AbortReason,
+  AffixParams,
   ApplyReport,
   CloseBehavior,
   CommandError,
@@ -13,6 +14,7 @@ import type {
   FileItem,
   FileOutcome,
   FindReplaceParams,
+  InsertParams,
   Locale,
   NameConflict,
   PreviewReport,
@@ -48,6 +50,7 @@ export type EnhancedCommands = { [K in keyof CommandsMap]: WrappedFn<CommandsMap
 
 export type {
   AbortReason,
+  AffixParams,
   ApplyReport,
   CloseBehavior,
   CommandError,
@@ -61,6 +64,7 @@ export type {
   FileItem,
   FileOutcome,
   FindReplaceParams,
+  InsertParams,
   Locale,
   NameConflict,
   PreviewReport,
