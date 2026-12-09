@@ -3486,6 +3486,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "log",
+ "regex",
  "rust-i18n",
  "serde",
  "serde_json",
