@@ -57,23 +57,28 @@
             >
               <span class="truncate text-sm tabular-nums" title={row.original}>{row.original}</span>
               <ArrowRight class="size-4 shrink-0 text-muted-foreground" />
-              <span
-                class="truncate text-sm tabular-nums"
-                class:text-destructive={row.conflicts.length > 0}
-                title={row.preview}
-              >
-                {row.preview}
-              </span>
-              <span class="flex items-center gap-1">
+              <div class="flex min-w-0 items-center gap-1">
+                <span
+                  class="min-w-0 flex-1 truncate text-sm tabular-nums"
+                  class:text-destructive={row.conflicts.length > 0}
+                  class:text-muted-foreground={row.conflicts.length === 0 &&
+                    row.preview === row.original}
+                  title={row.preview}
+                >
+                  {row.preview}
+                </span>
                 {#if row.conflicts.length > 0}
                   <TriangleAlert class="size-4 shrink-0 text-destructive" />
                   {#each row.conflicts as conflict (conflict)}
-                    <Badge variant="destructive">{conflictName(conflict)}</Badge>
+                    <Badge variant="destructive" class="shrink-0">{conflictName(conflict)}</Badge>
                   {/each}
                 {/if}
+              </div>
+              <span class="flex items-center gap-1">
                 <Button
                   variant="ghost"
                   size="icon-sm"
+                  class="hover:bg-destructive/10 hover:text-destructive dark:hover:bg-destructive/20"
                   onclick={() => onRemove(row.id)}
                   aria-label={m.rename_remove()}
                 >

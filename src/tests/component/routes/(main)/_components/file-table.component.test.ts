@@ -49,4 +49,33 @@ describe("文件表", () => {
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemove).toHaveBeenCalledWith("1");
   });
+
+  it("预览三态颜色：未变化淡色、变化正常色、冲突危险色", () => {
+    const rows: PreviewRow[] = [
+      { id: "1", original: "a.txt", preview: "b.txt", conflicts: [] },
+      { id: "2", original: "same.txt", preview: "same.txt", conflicts: [] },
+      { id: "3", original: "c.txt", preview: "c.txt", conflicts: ["duplicate"] },
+    ];
+    render(FileTable, { props: { rows, onRemove: vi.fn() } });
+
+    // 变化：正常色（无淡色无危险色）
+    const changed = screen.getByText("b.txt");
+    expect(changed.className).not.toContain("text-muted-foreground");
+    expect(changed.className).not.toContain("text-destructive");
+
+    // 未变化：原名与预览名各一处，仅预览处淡色
+    const unchanged = screen.getAllByText("same.txt");
+    expect(unchanged).toHaveLength(2);
+    expect(unchanged.filter((el) => el.className.includes("text-muted-foreground"))).toHaveLength(
+      1,
+    );
+
+    // 冲突：危险色优先，即使预览与原名一致也不淡色
+    const conflicted = screen.getAllByText("c.txt");
+    expect(conflicted).toHaveLength(2);
+    expect(conflicted.filter((el) => el.className.includes("text-destructive"))).toHaveLength(1);
+    expect(conflicted.filter((el) => el.className.includes("text-muted-foreground"))).toHaveLength(
+      0,
+    );
+  });
 });

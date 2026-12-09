@@ -1,8 +1,10 @@
 <script lang="ts">
-  // 首页工作台：左操作序列 + 右文件列表 + 实时预览；拖放加入文件，面板比例持久化。
-  // 真写盘与文件对话框待后端阶段接入。
-  import { onMount } from "svelte";
+  // 首页工作台：左操作序列 + 右文件列表 + 后端权威预览；拖放加入文件，面板比例持久化。
+  // 预览语义唯一真源是后端引擎：输入经防抖下发，过期响应丢弃，失败保旧行；
+  // 首次成功前失败静默（多为浏览器无运行时），之后失败才提示。
+  import { onDestroy, onMount } from "svelte";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { X } from "@lucide/svelte";
   import type { PaneGroupStorage } from "paneforge";
   import { Badge } from "#components/shadcn-svelte/badge";
   import { Button } from "#components/shadcn-svelte/button";
@@ -11,13 +13,25 @@
     ResizablePane,
     ResizablePaneGroup,
   } from "#components/shadcn-svelte/resizable";
+  import ConfirmDialog from "#components/common/confirm-dialog.svelte";
+  import commands from "#libs/commands";
   import { reportCommandFailure } from "#libs/commands/cores";
   import { m } from "#libs/i18n/paraglide/messages";
   import { toast } from "#libs/utils/toast";
   import { pickFiles } from "#libs/rename/file-picker";
-  import { previewNames, splitPath } from "#libs/rename/preview";
+  import { splitPath } from "#libs/rename/preview";
+  import { createPreviewClient } from "#libs/rename/preview-client";
   import { createRule } from "#libs/rename/rules";
-  import type { FileItem, RenameRule, RenameRuleType } from "#libs/rename/types";
+  import type {
+    AbortReason,
+    ApplyReport,
+    ExpectedName,
+    FileItem,
+    PreviewReport,
+    PreviewRow,
+    RenameRule,
+    RenameRuleType,
+  } from "#libs/rename/types";
   import FileTable from "./_components/file-table.svelte";
   import RuleSequence from "./_components/rule-sequence.svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -32,9 +46,75 @@
   let rules = $state<RenameRule[]>([]);
   let isDragging = $state(false);
 
-  const rows = $derived(previewNames(files, rules));
+  /** 后端权威预览报告；空时回落原名展示 */
+  let report = $state<PreviewReport | null>(null);
+  /** 预览请求在途 */
+  let previewPending = $state(false);
+  /** 是否拿到过一次成功预览（浏览器降级判断） */
+  let previewSeen = $state(false);
+  /** 应用结果提示条：中止或部分失败时展示，成功后由新预览清空 */
+  let applyNotice = $state<{ title: string; detail: string | null } | null>(null);
+  /** 应用确认弹窗 */
+  let confirmOpen = $state(false);
+  /** 应用执行中 */
+  let applying = $state(false);
+
+  const rows: PreviewRow[] = $derived(
+    report?.rows ??
+      files.map((file) => ({
+        id: file.id,
+        original: file.name,
+        preview: file.name,
+        conflicts: [],
+      })),
+  );
   const conflictCount = $derived(rows.filter((row) => row.conflicts.length > 0).length);
   const enabledRuleCount = $derived(rules.filter((rule) => rule.enabled).length);
+
+  /** 有启用的规则不可用（非法正则 / 不支持的替换符）时禁止应用 */
+  const invalidActive = $derived(
+    (report?.ruleValidity ?? []).some(
+      (item) =>
+        (!item.valid || item.unsupportedReplacement) &&
+        rules.some((rule) => rule.id === item.id && rule.enabled),
+    ),
+  );
+  const canApply = $derived(
+    files.length > 0 &&
+      enabledRuleCount > 0 &&
+      report !== null &&
+      !previewPending &&
+      !invalidActive &&
+      !applying,
+  );
+
+  /** 预览客户端：成功落报告并清提示条，失败保旧行 */
+  const previewClient = createPreviewClient({
+    onReport: (next) => {
+      report = next;
+      previewPending = false;
+      previewSeen = true;
+      applyNotice = null;
+    },
+    onError: (error) => {
+      previewPending = false;
+      if (previewSeen) {
+        reportCommandFailure("[rename] 预览更新失败", error);
+        toast.error(m.rename_preview_failed());
+      }
+    },
+  });
+
+  /** 文件或规则变化即刷新预览；空列表直接清空 */
+  $effect(() => {
+    if (files.length === 0) {
+      report = null;
+      previewPending = false;
+      return;
+    }
+    previewPending = true;
+    previewClient.request(files, rules);
+  });
 
   /** 拖放路径去重并入列表 */
   function addPaths(paths: string[]): void {
@@ -97,6 +177,84 @@
     files = [];
   }
 
+  /** 中止原因文案 */
+  function abortMessage(abort: AbortReason | null | undefined): string {
+    switch (abort?.reason) {
+      case "preview-mismatch":
+        return m.rename_abort_preview_mismatch();
+      case "invalid-rule":
+        return m.rename_abort_invalid_rule();
+      case "unsupported-replacement":
+        return m.rename_abort_unsupported_replacement();
+      case "empty-name":
+        return m.rename_abort_empty_name();
+      case "illegal-chars":
+        return m.rename_abort_illegal_chars();
+      case "duplicate":
+        return m.rename_abort_duplicate();
+      case "cross-collision":
+        return m.rename_abort_cross_collision();
+      case "target-exists":
+        return m.rename_abort_target_exists();
+      default:
+        return m.rename_apply_failed();
+    }
+  }
+
+  /** 应用总结文案 */
+  function summaryMessage(data: ApplyReport): string {
+    const renamed = data.results.filter((item) => item.outcome.outcome === "renamed").length;
+    const unchanged = data.results.filter(
+      (item) => item.outcome.outcome === "unchanged-identical",
+    ).length;
+    const failed = data.results.filter((item) => item.outcome.outcome === "failed").length;
+    return m.rename_apply_summary({ renamed, unchanged, failed });
+  }
+
+  /** 执行应用：期望即当前展示行，后端复算比对，成功后按行更新文件名 */
+  async function applyRename(): Promise<void> {
+    const snapshot = rows;
+    const expected: ExpectedName[] = snapshot.map((row) => ({
+      id: row.id,
+      preview: row.preview,
+    }));
+    applying = true;
+    const result = await commands.applyRename(files, rules, expected).result();
+    applying = false;
+    if (result.status === "error") {
+      reportCommandFailure("[rename] 应用失败", result.error);
+      applyNotice = { title: m.rename_apply_failed(), detail: null };
+      toast.error(m.rename_apply_failed());
+      return;
+    }
+    const data = result.data;
+    if (!data.executed) {
+      const title = abortMessage(data.abort);
+      applyNotice = { title, detail: null };
+      toast.error(title);
+      return;
+    }
+    const previewById = new Map(expected.map((item) => [item.id, item.preview] as const));
+    files = files.map((file) => {
+      const outcome = data.results.find((item) => item.id === file.id)?.outcome.outcome;
+      if (outcome !== "renamed") {
+        return file;
+      }
+      const next = previewById.get(file.id);
+      return next === undefined ? file : { ...file, name: next };
+    });
+    const failedNames = data.results
+      .filter((item) => item.outcome.outcome === "failed")
+      .map((item) => snapshot.find((row) => row.id === item.id)?.original ?? item.id);
+    const summary = summaryMessage(data);
+    if (failedNames.length > 0) {
+      applyNotice = { title: summary, detail: failedNames.join("、") };
+      toast.warning(summary);
+    } else {
+      toast.success(summary);
+    }
+  }
+
   onMount(() => {
     let unlisten: (() => void) | undefined;
     void (async () => {
@@ -119,6 +277,8 @@
       unlisten?.();
     };
   });
+
+  onDestroy(() => previewClient.dispose());
 </script>
 
 <div class="flex h-full min-h-0 w-full">
@@ -131,6 +291,7 @@
       <div class="h-full min-h-0 border-r">
         <RuleSequence
           {rules}
+          validity={report?.ruleValidity ?? []}
           onAdd={addRule}
           onUpdate={updateRule}
           onRemove={removeRule}
@@ -142,8 +303,8 @@
     <ResizablePane order={2}>
       <div class="flex h-full min-h-0 flex-col">
         <div class="flex shrink-0 items-center justify-between gap-2 border-b px-4 py-2.5">
-          <h2 class="flex items-center gap-2 text-sm font-medium">
-            {m.rename_file_list()}
+          <h2 class="flex min-w-0 items-center gap-2 text-sm font-medium">
+            <span class="truncate">{m.rename_file_list()}</span>
             <Badge variant="secondary">{files.length}</Badge>
           </h2>
           <div class="flex shrink-0 items-center gap-2">
@@ -153,9 +314,39 @@
             <Button variant="outline" size="sm" disabled={files.length === 0} onclick={clearFiles}>
               {m.rename_clear_list()}
             </Button>
+            <Button
+              variant="default"
+              size="sm"
+              disabled={!canApply}
+              onclick={() => (confirmOpen = true)}
+            >
+              {m.rename_apply()}
+            </Button>
           </div>
         </div>
         <FileTable {rows} onRemove={removeFile} />
+        {#if applyNotice !== null}
+          <div
+            class="flex shrink-0 items-start justify-between gap-2 border-t border-destructive/30 bg-destructive/10 px-4 py-1.5 text-xs"
+          >
+            <div class="min-w-0">
+              <p class="font-medium text-destructive">{applyNotice.title}</p>
+              {#if applyNotice.detail !== null}
+                <p class="truncate text-muted-foreground" title={applyNotice.detail}>
+                  {applyNotice.detail}
+                </p>
+              {/if}
+            </div>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              onclick={() => (applyNotice = null)}
+              aria-label={m.rename_dismiss()}
+            >
+              <X />
+            </Button>
+          </div>
+        {/if}
         <div class="shrink-0 border-t px-4 py-1.5 text-xs text-muted-foreground">
           <span>
             {m.rename_status_summary({
@@ -176,3 +367,11 @@
     </div>
   {/if}
 </div>
+<ConfirmDialog
+  bind:open={confirmOpen}
+  title={m.rename_apply_confirm_title()}
+  description={m.rename_apply_confirm_description({ files: files.length })}
+  cancelLabel={m.rename_apply_confirm_cancel()}
+  confirmLabel={m.rename_apply_confirm_ok()}
+  onConfirm={applyRename}
+/>

@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/svelte";
+import { cleanup, render, screen, within } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import Page from "../../../../routes/(main)/+page.svelte";
+import type { FileItem, PreviewReport, RenameRule } from "#libs/rename/types";
 
-// 首页工作台：拖放加入文件、添加规则实时预览、清空；无运行时降级不断渲染。
+// 首页工作台：拖放加入文件、后端预览、应用闭环；命令层整体 mock，只验证接线。
 // paneforge 在 jsdom 下缺浏览器 API，就地补齐（同关于页测试）。
 
 if (!Element.prototype.hasPointerCapture) {
@@ -35,8 +36,11 @@ const openDialogMock = vi.hoisted(() => vi.fn());
 const toastMocks = vi.hoisted(() => ({
   info: vi.fn(),
   warning: vi.fn(),
+  success: vi.fn(),
   error: vi.fn(),
 }));
+const previewNamesMock = vi.hoisted(() => vi.fn());
+const applyRenameMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: getCurrentWebviewMock,
@@ -48,6 +52,13 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 
 vi.mock("#libs/utils/toast", () => ({ toast: toastMocks }));
 
+// 命令层整体替身：预览走字面量替换的最小实现（引擎语义由 cargo test 覆盖），
+// 应用默认成功；各用例按需覆写。
+vi.mock("#libs/commands", () => ({
+  default: { previewNames: previewNamesMock, applyRename: applyRenameMock },
+  commands: { previewNames: previewNamesMock, applyRename: applyRenameMock },
+}));
+
 type DropHandler = (event: { payload: { type: string; paths?: string[] } }) => void;
 
 function dropHandler(): DropHandler {
@@ -56,11 +67,62 @@ function dropHandler(): DropHandler {
   return calls[0][0];
 }
 
+/** 最小预览实现：启用的字面量规则按序替换主名 */
+function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
+  const rows = files.map((file) => {
+    const dot = file.name.lastIndexOf(".");
+    const stem = dot <= 0 ? file.name : file.name.slice(0, dot);
+    const ext = dot <= 0 ? "" : file.name.slice(dot);
+    const next = rules
+      .filter((rule) => rule.enabled)
+      .reduce((current, rule) => {
+        if (rule.find === "") {
+          return current;
+        }
+        return current.split(rule.find).join(rule.replaceWith);
+      }, stem);
+    return { id: file.id, original: file.name, preview: next + ext, conflicts: [] };
+  });
+  return {
+    rows,
+    ruleValidity: rules.map((rule) => ({
+      id: rule.id,
+      valid: true,
+      unsupportedReplacement: false,
+    })),
+  };
+}
+
+function mockPreviewOk(): void {
+  previewNamesMock.mockImplementation((files: FileItem[], rules: RenameRule[]) => ({
+    result: async () => ({ status: "ok", data: literalPreview(files, rules) }),
+  }));
+}
+
+function mockApplyOk(): void {
+  applyRenameMock.mockImplementation((files: FileItem[]) => ({
+    result: async () => ({
+      status: "ok",
+      data: {
+        executed: true,
+        abort: null,
+        results: files.map((file) => ({
+          id: file.id,
+          outcome: { outcome: "renamed" },
+          detail: null,
+        })),
+      },
+    }),
+  }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   getCurrentWebviewMock.mockReturnValue({ onDragDropEvent: onDragDropEventMock });
   onDragDropEventMock.mockResolvedValue(() => {});
   openDialogMock.mockResolvedValue(null);
+  mockPreviewOk();
+  mockApplyOk();
 });
 
 afterEach(() => {
@@ -148,7 +210,7 @@ describe("首页工作台", () => {
     });
   });
 
-  it("添加规则后预览实时更新", async () => {
+  it("添加规则后预览经后端更新", async () => {
     const user = userEvent.setup();
     render(Page);
     await vi.waitFor(() => {
@@ -158,12 +220,111 @@ describe("首页工作台", () => {
     await screen.findByText("1 files · 0 rules · 0 conflicts");
 
     await user.click(screen.getByRole("combobox", { name: "Add operation" }));
-    // 浮层内按钮可访问名计算不可靠，按文本匹配（同字体选择器测试）。
-    await user.click(await screen.findByText("Find & replace"));
+    // 浮层内按钮可访问名计算不可靠，按文本匹配（同字体选择器测试）；无默认展开，悬停分组后浮出二级菜单。
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
     expect(await screen.findByText("1 files · 1 rules · 0 conflicts")).not.toBeNull();
 
     await user.type(screen.getByLabelText("Find"), "a");
     await user.type(screen.getByLabelText("Replace with"), "x");
     expect(await screen.findByText("x.txt")).not.toBeNull();
+    expect(previewNamesMock).toHaveBeenCalled();
+  });
+
+  it("后端预览失败保旧行并提示", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/a.txt"] } });
+    // 回落行原名与预览名相同，两个位置都有
+    expect(await screen.findAllByText("a.txt")).toHaveLength(2);
+    // 等首次后端预览结算（之后失败才提示，首次前失败按浏览器降级静默）
+    await vi.waitFor(() => {
+      expect(previewNamesMock).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+
+    previewNamesMock.mockImplementation(() => ({
+      result: async () => ({ status: "error", error: { kind: "Internal", message: "boom" } }),
+    }));
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
+
+    await vi.waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("Preview update failed, showing last results");
+    });
+    // 旧行保留，不闪空
+    expect(screen.getAllByText("a.txt")).toHaveLength(2);
+  });
+
+  /** 打开应用确认弹窗：表头应用按钮与弹窗内确认按钮重名，先点唯一的表头按钮，再在对话框域内点确认 */
+  async function confirmApply(user: ReturnType<typeof userEvent.setup>): Promise<void> {
+    await user.click(screen.getByRole("button", { name: "Apply changes" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Apply" }));
+  }
+
+  it("应用成功后刷新文件名并提示", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/a.txt"] } });
+    await screen.findByText("1 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
+    await user.type(screen.getByLabelText("Find"), "a");
+    await user.type(screen.getByLabelText("Replace with"), "x");
+    expect(await screen.findByText("x.txt")).not.toBeNull();
+
+    await confirmApply(user);
+
+    expect(applyRenameMock).toHaveBeenCalled();
+    await vi.waitFor(() => {
+      expect(toastMocks.success).toHaveBeenCalledWith("1 renamed · 0 unchanged · 0 failed");
+    });
+  });
+
+  it("预检中止时提示原因且不改名", async () => {
+    const user = userEvent.setup();
+    applyRenameMock.mockImplementation(() => ({
+      result: async () => ({
+        status: "ok",
+        data: { executed: false, abort: { reason: "duplicate", ids: ["1"] }, results: [] },
+      }),
+    }));
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/a.txt"] } });
+    await screen.findByText("1 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
+    expect(await screen.findByText("1 files · 1 rules · 0 conflicts")).not.toBeNull();
+    // 输入查找串触发后端预览，等新预览到达（预览名唯一，可做到达信号），此时应用按钮才可用
+    await user.type(screen.getByLabelText("Find"), "a");
+    expect(await screen.findByText(".txt")).not.toBeNull();
+
+    await confirmApply(user);
+
+    await vi.waitFor(() => {
+      expect(toastMocks.error).toHaveBeenCalledWith("Duplicate target names, apply cancelled");
+    });
+    // 文件名保持原样
+    expect(screen.getByText("a.txt")).not.toBeNull();
   });
 });
