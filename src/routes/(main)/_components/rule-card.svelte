@@ -5,7 +5,7 @@
   import { Button } from "#components/shadcn-svelte/button";
   import { Switch } from "#components/shadcn-svelte/switch";
   import { m } from "#libs/i18n/paraglide/messages";
-  import type { RenameRule } from "#libs/rename/types";
+  import type { RenameRule, RuleValidity } from "#libs/rename/types";
   import RuleFields from "./rule-fields.svelte";
   import { ruleTypeName } from "./rule-names";
 
@@ -13,12 +13,14 @@
     rule: RenameRule;
     index: number;
     total: number;
+    /** 后端给出的可用性；缺失时表单不报不可用 */
+    validity: RuleValidity | undefined;
     onUpdate: (rule: RenameRule) => void;
     onRemove: (id: string) => void;
     onMove: (id: string, direction: -1 | 1) => void;
   }
 
-  let { rule, index, total, onUpdate, onRemove, onMove }: Props = $props();
+  let { rule, index, total, validity, onUpdate, onRemove, onMove }: Props = $props();
 </script>
 
 <div class="shrink-0 rounded-xl border bg-card p-3">
@@ -58,6 +60,6 @@
     </Button>
   </div>
   <div class="mt-2" class:opacity-50={!rule.enabled}>
-    <RuleFields {rule} {onUpdate} />
+    <RuleFields {rule} {validity} {onUpdate} />
   </div>
 </div>

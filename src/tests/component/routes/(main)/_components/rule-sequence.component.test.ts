@@ -25,19 +25,25 @@ if (typeof ResizeObserver === "undefined") {
   window.ResizeObserver = stub;
 }
 
-// 左栏规则序列：添加分发类型、开关/排序/删除回调透传。
+// 左栏规则序列：分组下拉分发类型、开关/排序/删除回调透传。
 
-const replaceRule: RenameRule = {
+const plainRule: RenameRule = {
   id: "r1",
   enabled: true,
-  type: "replace",
+  type: "plain-replace",
   find: "a",
   replaceWith: "b",
-  useRegex: false,
   matchCase: false,
 };
 
-const caseRule: RenameRule = { id: "r2", enabled: false, type: "case", mode: "upper" };
+const regexRule: RenameRule = {
+  id: "r2",
+  enabled: false,
+  type: "regex-replace",
+  find: "\\d+",
+  replaceWith: "#",
+  matchCase: false,
+};
 
 afterEach(() => {
   cleanup();
@@ -46,12 +52,13 @@ afterEach(() => {
 });
 
 describe("规则序列", () => {
-  it("空时展示标题与添加下拉，选中后分发类型", async () => {
+  it("空时展示标题与分组下拉，选中操作后分发类型", async () => {
     const user = userEvent.setup();
     const onAdd = vi.fn();
     render(RuleSequence, {
       props: {
         rules: [],
+        validity: [],
         onAdd,
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
@@ -63,20 +70,79 @@ describe("规则序列", () => {
     expect(screen.getByText("No rules yet, add one above")).not.toBeNull();
 
     await user.click(screen.getByRole("combobox", { name: "Add operation" }));
-    // 浮层内按钮可访问名计算不可靠，按文本匹配（同字体选择器测试）。
-    await user.click(await screen.findByText("Find & replace"));
-    expect(onAdd).toHaveBeenCalledWith("replace");
+    // 浮层内按钮可访问名计算不可靠，按文本匹配（同字体选择器测试）；无默认展开，悬停分组后浮出二级菜单。
+    expect(await screen.findByText("Find & replace")).not.toBeNull();
+    expect(screen.queryByText("Plain find")).toBeNull();
+    const group = screen.getByText("Find & replace").closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
+    expect(onAdd).toHaveBeenCalledWith("plain-replace");
+  });
+
+  it("点击分组展开二级菜单，可选中正则查找", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd,
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    expect(await screen.findByText("Find & replace")).not.toBeNull();
+    expect(screen.queryByText("Regex find")).toBeNull();
+    const group = screen.getByText("Find & replace").closest("button");
+    expect(group).not.toBeNull();
+    await user.click(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Regex find"));
+    expect(onAdd).toHaveBeenCalledWith("regex-replace");
+  });
+
+  it("右方向键展开分组二级菜单", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd,
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    expect(group).not.toBeNull();
+    (group as HTMLButtonElement).focus();
+    await user.keyboard("{ArrowRight}");
+    await user.click(await screen.findByText("Plain find"));
+    expect(onAdd).toHaveBeenCalledWith("plain-replace");
   });
 
   it("开关切换回传整条规则", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();
     render(RuleSequence, {
-      props: { rules: [replaceRule], onAdd: vi.fn(), onUpdate, onRemove: vi.fn(), onMove: vi.fn() },
+      props: {
+        rules: [plainRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
     });
 
     await user.click(screen.getAllByRole("switch")[0]);
-    expect(onUpdate).toHaveBeenCalledWith({ ...replaceRule, enabled: false });
+    expect(onUpdate).toHaveBeenCalledWith({ ...plainRule, enabled: false });
   });
 
   it("首条上移禁用、首条下移与末条上移回传方向", async () => {
@@ -84,7 +150,8 @@ describe("规则序列", () => {
     const onMove = vi.fn();
     render(RuleSequence, {
       props: {
-        rules: [replaceRule, caseRule],
+        rules: [plainRule, regexRule],
+        validity: [],
         onAdd: vi.fn(),
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
@@ -107,10 +174,49 @@ describe("规则序列", () => {
     const user = userEvent.setup();
     const onRemove = vi.fn();
     render(RuleSequence, {
-      props: { rules: [replaceRule], onAdd: vi.fn(), onUpdate: vi.fn(), onRemove, onMove: vi.fn() },
+      props: {
+        rules: [plainRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove,
+        onMove: vi.fn(),
+      },
     });
 
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemove).toHaveBeenCalledWith("r1");
+  });
+
+  it("后端标非法时展示表达式非法提示", async () => {
+    render(RuleSequence, {
+      props: {
+        rules: [regexRule],
+        validity: [{ id: "r2", valid: false, unsupportedReplacement: false }],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Invalid expression, rule skipped")).not.toBeNull();
+  });
+
+  it("替换串含不支持写法时展示替换符提示", async () => {
+    render(RuleSequence, {
+      props: {
+        rules: [plainRule],
+        validity: [{ id: "r1", valid: true, unsupportedReplacement: true }],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    expect(
+      screen.getByText("Replacement contains placeholders the engine does not support"),
+    ).not.toBeNull();
   });
 });
