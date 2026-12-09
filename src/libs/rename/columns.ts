@@ -1,6 +1,18 @@
 // 文件列表宽纯函数：百分比权重模型的换算、钳制与模板生成，供分隔条拖拽使用。
 // 百分比而非像素：窗口缩放时自动适应，无需监听尺寸变化。
 
+/** 排序键：原名按文件名排，路径按目录排 */
+export type SortKey = "name" | "path";
+
+/** 排序方向 */
+export type SortOrder = "asc" | "desc";
+
+/** 文件列表排序状态：空表示加入顺序 */
+export interface FileListSort {
+  key: SortKey;
+  order: SortOrder;
+}
+
 /** 列宽权重：三列之和为 100 */
 export interface ColumnWidths {
   /** 原名列权重 */

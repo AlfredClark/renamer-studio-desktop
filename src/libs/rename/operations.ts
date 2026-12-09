@@ -10,7 +10,7 @@ export interface OperationDef {
 /** 操作分组：一级菜单项 + 悬停展开的二级操作 */
 export interface OperationGroup {
   /** 分组标识，用于展示名映射 */
-  id: "find-replace" | "add-text";
+  id: "find-replace" | "add-text" | "serial-number";
   /** 组内操作 */
   operations: OperationDef[];
 }
@@ -24,5 +24,9 @@ export const OPERATION_GROUPS: OperationGroup[] = [
   {
     id: "add-text",
     operations: [{ type: "add-prefix" }, { type: "add-suffix" }, { type: "insert-text" }],
+  },
+  {
+    id: "serial-number",
+    operations: [{ type: "serial-number" }, { type: "serial-replace" }, { type: "serial-pad" }],
   },
 ];

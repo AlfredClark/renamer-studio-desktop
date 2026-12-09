@@ -57,6 +57,68 @@ pub struct InsertParams {
     pub text: String,
 }
 
+/// 序号公共参数：按文件在列表中的位置编号
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SerialParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 序号格式：`#N` 为序号占位符，空时整条跳过
+    pub format: String,
+    /// 起始值
+    pub start: i32,
+    /// 步长：允许负数与零
+    pub step: i32,
+    /// 最小宽度：不足左补零，超出不截断
+    pub digits: u32,
+    /// 插入位置：0 表示开头，-1 表示结尾，超出范围贴靠两端
+    pub position: i32,
+}
+
+/// 替换为序号公共参数：整名替换为格式化序号
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SerialReplaceParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 序号格式：`#N` 为序号占位符，空时整条跳过
+    pub format: String,
+    /// 起始值
+    pub start: i32,
+    /// 步长：允许负数与零
+    pub step: i32,
+    /// 最小宽度：不足左补零，超出不截断
+    pub digits: u32,
+}
+
+/// 序号补齐目标：补齐第几个数字串
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum SerialPadTarget {
+    /// 末尾数字串
+    Trailing,
+    /// 首个数字串
+    Leading,
+}
+
+/// 序号补齐公共参数：规范已有数字串的宽度，不改变数字本身
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SerialPadParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 补齐哪个数字串
+    pub target: SerialPadTarget,
+    /// 最小宽度：不足左补零，超出不截断
+    pub digits: u32,
+}
+
 /// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -71,6 +133,12 @@ pub enum RenameRule {
     AddSuffix(AffixParams),
     /// 插入字符规则
     InsertText(InsertParams),
+    /// 插入序号规则：按文件在列表中的位置编号
+    SerialNumber(SerialParams),
+    /// 替换为序号规则：整名替换为格式化序号
+    SerialReplace(SerialReplaceParams),
+    /// 序号补齐规则：规范已有数字串的宽度，不改变数字本身
+    SerialPad(SerialPadParams),
 }
 
 /// 规则公共字段访问：各参数结构体的 `id` / `enabled` 统一入口，新增规则类型时实现本特征即可
@@ -111,6 +179,36 @@ impl RuleParams for InsertParams {
     }
 }
 
+impl RuleParams for SerialParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for SerialReplaceParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for SerialPadParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
 /// 规则行为：公共字段经 [`RuleParams`] 访问，语义按变体分支
 impl RenameRule {
     /// 公共参数访问
@@ -119,11 +217,14 @@ impl RenameRule {
             Self::PlainReplace(params) | Self::RegexReplace(params) => params,
             Self::AddPrefix(params) | Self::AddSuffix(params) => params,
             Self::InsertText(params) => params,
+            Self::SerialNumber(params) => params,
+            Self::SerialReplace(params) => params,
+            Self::SerialPad(params) => params,
         }
     }
 
-    /// 应用单条规则：空文本或非法正则时原样返回
-    fn apply(&self, stem: &str) -> String {
+    /// 应用单条规则：空文本或非法正则时原样返回；序号按文件在列表中的位置取值
+    fn apply(&self, stem: &str, index: usize) -> String {
         match self {
             Self::PlainReplace(params) => apply_replace(
                 stem,
@@ -142,8 +243,28 @@ impl RenameRule {
             Self::AddPrefix(params) => apply_affix(stem, &params.text, true),
             Self::AddSuffix(params) => apply_affix(stem, &params.text, false),
             Self::InsertText(params) => apply_insert(stem, params.position, &params.text),
+            Self::SerialNumber(params) => apply_serial(
+                stem,
+                &params.format,
+                serial_value(params.start, params.step, index),
+                params.digits,
+                params.position,
+            ),
+            Self::SerialReplace(params) => apply_serial_replace(
+                stem,
+                &params.format,
+                serial_value(params.start, params.step, index),
+                params.digits,
+            ),
+            Self::SerialPad(params) => apply_serial_pad(stem, params.target, params.digits),
         }
     }
+}
+
+/// 序号值：起始值 + 步长 × 序号，全程饱和运算防溢出
+fn serial_value(start: i32, step: i32, index: usize) -> i32 {
+    let count = i32::try_from(index).unwrap_or(i32::MAX);
+    start.saturating_add(step.saturating_mul(count))
 }
 
 /// 待重命名文件：目录与文件名分离存放
@@ -156,6 +277,9 @@ pub struct FileItem {
     pub dir: String,
     /// 含扩展名的完整文件名
     pub name: String,
+    /// 加入顺序：前端维护，恢复原序用，引擎忽略
+    #[serde(default)]
+    pub added_index: u32,
 }
 
 /// 预览冲突类型
@@ -379,11 +503,152 @@ fn apply_insert(stem: &str, position: i32, text: &str) -> String {
     if text.is_empty() {
         return stem.to_owned();
     }
+    insert_at(stem, text, position)
+}
+
+/// 在指定位置插入文本：按 Unicode 标量切分不断字节
+fn insert_at(stem: &str, text: &str, position: i32) -> String {
     let index = resolve_insert_index(stem.chars().count(), position);
     let mut chars = stem.chars();
     let head: String = chars.by_ref().take(index).collect();
     let tail: String = chars.collect();
     format!("{head}{text}{tail}")
+}
+
+/// 序号格式化（十进制）：负值钳制为零，最小宽度不足左补零，超出不截断
+fn format_serial(value: i32, digits: u32) -> String {
+    let width = usize::try_from(digits.max(1)).unwrap_or(usize::MAX);
+    let raw = value.max(0).to_string();
+    if raw.len() >= width {
+        raw
+    } else {
+        format!("{}{raw}", "0".repeat(width - raw.len()))
+    }
+}
+
+/// 字母序号：Excel 式双射 26 进制（1→A … 26→Z，27→AA）；小于 1 按 1 处理
+fn to_alpha(value: i32, upper: bool) -> String {
+    let mut rest = u32::try_from(value.max(1)).unwrap_or(u32::MAX);
+    let base = if upper { b'A' } else { b'a' };
+    let mut out = Vec::new();
+    while rest > 0 {
+        rest -= 1;
+        let digit = u8::try_from(rest % 26).unwrap_or(0);
+        out.push((base + digit) as char);
+        rest /= 26;
+    }
+    out.iter().rev().collect()
+}
+
+/// 罗马数字：标准查表，上限 3999，超出回落十进制
+fn to_roman(value: i32, upper: bool) -> String {
+    const TABLE: [(u32, &str); 13] = [
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    let mut rest = u32::try_from(value).unwrap_or(u32::MAX);
+    if !(1..=3999).contains(&rest) {
+        return format_serial(value, 1);
+    }
+    let mut out = String::new();
+    for (amount, numeral) in TABLE {
+        while rest >= amount {
+            out.push_str(numeral);
+            rest -= amount;
+        }
+    }
+    if upper { out } else { out.to_lowercase() }
+}
+
+/// 格式化序号文本：依次替换 `#N`（十进制，唯一走补零）、`#A` / `#a`（字母）、`#R` / `#r`（罗马数字）；
+/// 未知占位符原样保留
+fn render_serial(format: &str, value: i32, digits: u32) -> String {
+    let mut out = format.replace("#N", &format_serial(value, digits));
+    if out.contains("#A") || out.contains("#a") || out.contains("#R") || out.contains("#r") {
+        let clamped = value.max(1);
+        out = out.replace("#A", &to_alpha(clamped, true));
+        out = out.replace("#a", &to_alpha(clamped, false));
+        out = out.replace("#R", &to_roman(clamped, true));
+        out = out.replace("#r", &to_roman(clamped, false));
+    }
+    out
+}
+
+/// 插入序号：空格式串原样返回，格式化后按位置插入
+fn apply_serial(stem: &str, format: &str, value: i32, digits: u32, position: i32) -> String {
+    if format.is_empty() {
+        return stem.to_owned();
+    }
+    insert_at(stem, &render_serial(format, value, digits), position)
+}
+
+/// 替换为序号：整名替换为格式化序号，空格式串原样返回
+fn apply_serial_replace(stem: &str, format: &str, value: i32, digits: u32) -> String {
+    if format.is_empty() {
+        return stem.to_owned();
+    }
+    render_serial(format, value, digits)
+}
+
+/// 序号补齐：规范目标数字串的宽度，不改变数字本身；无数字串原样返回
+fn apply_serial_pad(stem: &str, target: SerialPadTarget, digits: u32) -> String {
+    let width = usize::try_from(digits.max(1)).unwrap_or(usize::MAX);
+    // 按 Unicode 标量定位数字串起止（字节索引安全）
+    let mut start_byte: Option<usize> = None;
+    let mut end_byte: usize = 0;
+    let mut digit_len = 0;
+    match target {
+        SerialPadTarget::Trailing => {
+            for (index, ch) in stem.char_indices().rev() {
+                if !ch.is_ascii_digit() {
+                    break;
+                }
+                start_byte = Some(index);
+                end_byte = index + ch.len_utf8();
+                digit_len += 1;
+            }
+        }
+        SerialPadTarget::Leading => {
+            let mut started = false;
+            for (index, ch) in stem.char_indices() {
+                if !ch.is_ascii_digit() {
+                    if started {
+                        break;
+                    }
+                    continue;
+                }
+                if !started {
+                    start_byte = Some(index);
+                    started = true;
+                }
+                end_byte = index + ch.len_utf8();
+                digit_len += 1;
+            }
+        }
+    }
+    let Some(start) = start_byte else {
+        return stem.to_owned();
+    };
+    if digit_len >= width {
+        return stem.to_owned();
+    }
+    let mut out = String::with_capacity(stem.len() + width - digit_len);
+    out.push_str(&stem[..start]);
+    out.push_str(&"0".repeat(width - digit_len));
+    out.push_str(&stem[start..end_byte]);
+    out.push_str(&stem[end_byte..]);
+    out
 }
 
 /// 查找替换：空查找串或非法正则时原样返回
@@ -481,6 +746,21 @@ pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
             valid: true,
             unsupported_replacement: false,
         },
+        RenameRule::SerialNumber(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::SerialReplace(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::SerialPad(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
     }
 }
 
@@ -492,11 +772,11 @@ pub fn preview_names(files: &[FileItem], rules: &[RenameRule]) -> PreviewReport 
         .collect();
     let mut stems: Vec<String> = Vec::with_capacity(files.len());
     let mut previews: Vec<String> = Vec::with_capacity(files.len());
-    for file in files {
+    for (file_index, file) in files.iter().enumerate() {
         let (stem, ext) = split_stem_ext(&file.name);
-        let next = enabled
-            .iter()
-            .fold(stem.to_owned(), |current, rule| rule.apply(&current));
+        let next = enabled.iter().fold(stem.to_owned(), |current, rule| {
+            rule.apply(&current, file_index)
+        });
         stems.push(next.clone());
         previews.push(format!("{next}{ext}"));
     }
@@ -761,6 +1041,7 @@ mod tests {
             id: id.to_owned(),
             dir: dir.to_owned(),
             name: name.to_owned(),
+            added_index: 0,
         }
     }
 
@@ -979,6 +1260,200 @@ mod tests {
         );
     }
 
+    /// 序号规则构造
+    fn serial(
+        id: &str,
+        format: &str,
+        start: i32,
+        step: i32,
+        digits: u32,
+        position: i32,
+    ) -> RenameRule {
+        RenameRule::SerialNumber(SerialParams {
+            id: id.to_owned(),
+            enabled: true,
+            format: format.to_owned(),
+            start,
+            step,
+            digits,
+            position,
+        })
+    }
+
+    #[test]
+    fn serial_numbers_follow_list_order() {
+        let files = vec![file("1", "b.txt"), file("2", "a.txt"), file("3", "c.txt")];
+        let rows = preview_names(&files, &[serial("s", "#N", 1, 1, 3, 0)]);
+        let previews: Vec<&str> = rows.rows.iter().map(|row| row.preview.as_str()).collect();
+        assert_eq!(previews, vec!["001b.txt", "002a.txt", "003c.txt"]);
+    }
+
+    #[test]
+    fn serial_supports_custom_format_and_position() {
+        // 后缀位置 + 自定义格式
+        let rows = preview_names(&[file("1", "a.txt")], &[serial("s", "No.#N", 1, 1, 2, -1)]);
+        assert_eq!(rows.rows[0].preview, "aNo.01.txt");
+        // 无占位符的格式串按常量插入
+        let rows = preview_names(&[file("1", "a.txt")], &[serial("s", "v", 1, 1, 2, 0)]);
+        assert_eq!(rows.rows[0].preview, "va.txt");
+        // 空格式串整条跳过
+        let rows = preview_names(&[file("1", "a.txt")], &[serial("s", "", 1, 1, 2, 0)]);
+        assert_eq!(rows.rows[0].preview, "a.txt");
+    }
+
+    #[test]
+    fn serial_step_and_start_cover_negative_and_zero() {
+        // 负步长倒数
+        let rows = preview_names(
+            &[file("1", "a.txt"), file("2", "b.txt"), file("3", "c.txt")],
+            &[serial("s", "#N", 3, -1, 2, 0)],
+        );
+        let previews: Vec<&str> = rows.rows.iter().map(|row| row.preview.as_str()).collect();
+        assert_eq!(previews, vec!["03a.txt", "02b.txt", "01c.txt"]);
+        // 步长为零时序号相同（由重名冲突标出，不在此断言）
+        let rows = preview_names(
+            &[file("1", "a.txt"), file("2", "b.txt")],
+            &[serial("s", "#N", 5, 0, 2, 0)],
+        );
+        let previews: Vec<&str> = rows.rows.iter().map(|row| row.preview.as_str()).collect();
+        assert_eq!(previews, vec!["05a.txt", "05b.txt"]);
+    }
+
+    #[test]
+    fn serial_digits_pad_but_never_truncate() {
+        // 超出位宽不截断
+        let rows = preview_names(&[file("1", "a.txt")], &[serial("s", "#N", 100, 1, 2, 0)]);
+        assert_eq!(rows.rows[0].preview, "100a.txt");
+    }
+
+    #[test]
+    fn serial_counts_unicode_scalars_like_insert() {
+        let rows = preview_names(&[file("1", "文件.txt")], &[serial("s", "[#N]", 1, 1, 1, 1)]);
+        assert_eq!(rows.rows[0].preview, "文[1]件.txt");
+    }
+
+    #[test]
+    fn serial_composes_with_replace() {
+        let rows = previews(
+            &[file("1", "a.jpg"), file("2", "b.jpg")],
+            &[plain("r", "a", "A", false), serial("s", "#N-", 1, 1, 1, 0)],
+        );
+        assert_eq!(rows, vec!["1-A.jpg", "2-b.jpg"]);
+    }
+
+    #[test]
+    fn serial_is_always_valid() {
+        let report = preview_names(&[file("1", "a.jpg")], &[serial("s", "#N", 0, 1, 1, 0)]);
+        assert!(report.rule_validity.iter().all(|item| item.valid));
+    }
+
+    /// 替换为序号规则构造
+    fn serial_replace(id: &str, format: &str, start: i32, step: i32, digits: u32) -> RenameRule {
+        RenameRule::SerialReplace(SerialReplaceParams {
+            id: id.to_owned(),
+            enabled: true,
+            format: format.to_owned(),
+            start,
+            step,
+            digits,
+        })
+    }
+
+    /// 序号补齐规则构造
+    fn serial_pad(id: &str, target: SerialPadTarget, digits: u32) -> RenameRule {
+        RenameRule::SerialPad(SerialPadParams {
+            id: id.to_owned(),
+            enabled: true,
+            target,
+            digits,
+        })
+    }
+
+    #[test]
+    fn serial_replace_replaces_whole_stem() {
+        let rows = preview_names(
+            &[file("1", "a.txt"), file("2", "bb.txt")],
+            &[serial_replace("s", "IMG_#N", 1, 1, 3)],
+        );
+        let previews: Vec<&str> = rows.rows.iter().map(|row| row.preview.as_str()).collect();
+        assert_eq!(previews, vec!["IMG_001.txt", "IMG_002.txt"]);
+    }
+
+    #[test]
+    fn serial_replace_empty_format_is_noop() {
+        let rows = preview_names(&[file("1", "a.txt")], &[serial_replace("s", "", 1, 1, 3)]);
+        assert_eq!(rows.rows[0].preview, "a.txt");
+    }
+
+    #[test]
+    fn serial_format_supports_alpha_and_roman_placeholders() {
+        let rows = preview_names(
+            &[file("1", "a.txt"), file("2", "b.txt"), file("3", "c.txt")],
+            &[serial_replace("s", "#A-#a-#R-#r", 1, 1, 1)],
+        );
+        assert_eq!(rows.rows[0].preview, "A-a-I-i.txt");
+        // 27 → AA（Excel 式进位），-1 按 1 处理
+        let rows = preview_names(
+            &[file("1", "a.txt")],
+            &[serial_replace("s", "#A", 27, 0, 1)],
+        );
+        assert_eq!(rows.rows[0].preview, "AA.txt");
+        let rows = preview_names(&[file("1", "a.txt")], &[serial_replace("s", "#R", 0, 1, 1)]);
+        assert_eq!(rows.rows[0].preview, "I.txt");
+    }
+
+    #[test]
+    fn serial_roman_falls_back_to_decimal_beyond_limit() {
+        let rows = preview_names(
+            &[file("1", "a.txt")],
+            &[serial_replace("s", "#R", 4000, 0, 1)],
+        );
+        assert_eq!(rows.rows[0].preview, "4000.txt");
+        let rows = preview_names(&[file("1", "a.txt")], &[serial_replace("s", "#R", 4, 0, 1)]);
+        assert_eq!(rows.rows[0].preview, "IV.txt");
+    }
+
+    #[test]
+    fn serial_unknown_placeholders_stay_literal() {
+        let rows = preview_names(
+            &[file("1", "a.txt")],
+            &[serial_replace("s", "v$N", 1, 1, 1)],
+        );
+        assert_eq!(rows.rows[0].preview, "v$N.txt");
+    }
+
+    #[test]
+    fn serial_pad_normalizes_trailing_digits() {
+        let rows = preview_names(
+            &[file("1", "img1.jpg"), file("2", "img10.jpg")],
+            &[serial_pad("p", SerialPadTarget::Trailing, 2)],
+        );
+        let previews: Vec<&str> = rows.rows.iter().map(|row| row.preview.as_str()).collect();
+        assert_eq!(previews, vec!["img01.jpg", "img10.jpg"]);
+    }
+
+    #[test]
+    fn serial_pad_supports_leading_digits_and_skips_plain_names() {
+        let rows = preview_names(
+            &[file("1", "01-img.jpg"), file("2", "img.jpg")],
+            &[serial_pad("p", SerialPadTarget::Leading, 3)],
+        );
+        let previews: Vec<&str> = rows.rows.iter().map(|row| row.preview.as_str()).collect();
+        assert_eq!(previews, vec!["001-img.jpg", "img.jpg"]);
+    }
+
+    #[test]
+    fn serial_replace_and_pad_are_always_valid() {
+        let report = preview_names(
+            &[file("1", "a1.txt")],
+            &[
+                serial_replace("s", "#N", 0, 1, 1),
+                serial_pad("p", SerialPadTarget::Trailing, 2),
+            ],
+        );
+        assert!(report.rule_validity.iter().all(|item| item.valid));
+    }
+
     #[test]
     fn conflicts_cover_duplicate_case_only_empty_and_illegal() {
         let rule = plain("r", "a", "x", false);
@@ -1037,6 +1512,7 @@ mod tests {
             id: id.to_owned(),
             dir: dir.to_str().unwrap().to_owned(),
             name: name.to_owned(),
+            added_index: 0,
         }
     }
 

@@ -12,7 +12,7 @@ vi.mock("#libs/commands", () => ({
 }));
 
 function file(id: string, name: string): FileItem {
-  return { id, dir: "/tmp", name };
+  return { id, dir: "/tmp", name, addedIndex: 0 };
 }
 
 function rule(): RenameRule {

@@ -1,7 +1,7 @@
 <script lang="ts">
   // 右栏：文件列表与新旧名对照预览，冲突行红色标记，移除经回调交由页面 state。
   // 列宽三态共享：表头与所有行共用同一模板字符串，分隔条仅表头可拖，行内放 8px 占位保对齐。
-  import { TriangleAlert, X } from "@lucide/svelte";
+  import { ArrowDown, ArrowUp, ChevronsUpDown, TriangleAlert, X } from "@lucide/svelte";
   import { Badge } from "#components/shadcn-svelte/badge";
   import { Button } from "#components/shadcn-svelte/button";
   import { ScrollArea } from "#components/shadcn-svelte/scroll-area";
@@ -17,6 +17,8 @@
     type ColumnKey,
     type ColumnWidths,
     type DividerId,
+    type FileListSort,
+    type SortKey,
   } from "#libs/rename/columns";
   import type { NameConflict, PreviewRow } from "#libs/rename/types";
 
@@ -26,10 +28,14 @@
     showPath: boolean;
     /** 文件标识到目录的映射 */
     dirs: Map<string, string>;
+    /** 当前排序：空表示加入顺序 */
+    sort?: FileListSort | null;
+    /** 点击列头切换排序（无 → 升序 → 降序 → 无） */
+    onSort?: (key: SortKey) => void;
     onRemove: (id: string) => void;
   }
 
-  let { rows, showPath, dirs, onRemove }: Props = $props();
+  let { rows, showPath, dirs, sort = null, onSort, onRemove }: Props = $props();
 
   /** 分隔条两侧列 */
   const DIVIDER_PAIRS: Record<DividerId, readonly [ColumnKey, ColumnKey]> = {
@@ -138,6 +144,18 @@
   }
 </script>
 
+{#snippet sortIcon(key: SortKey)}
+  {#if sort?.key === key}
+    {#if sort.order === "asc"}
+      <ArrowUp class="size-3.5 shrink-0" />
+    {:else}
+      <ArrowDown class="size-3.5 shrink-0" />
+    {/if}
+  {:else}
+    <ChevronsUpDown class="size-3.5 shrink-0 opacity-60" />
+  {/if}
+{/snippet}
+
 {#snippet divider(id: DividerId)}
   <div
     class="flex w-2 cursor-col-resize items-center justify-center self-stretch rounded outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
@@ -163,10 +181,28 @@
     class="grid shrink-0 items-center gap-2 border-b px-4 py-2 text-xs text-muted-foreground"
     style:grid-template-columns={template}
   >
-    <span class="truncate">{m.rename_original_name()}</span>
+    <button
+      type="button"
+      class="flex min-w-0 items-center gap-1 truncate text-left hover:text-foreground"
+      onclick={() => onSort?.("name")}
+      aria-label={m.rename_sort_by_name()}
+      title={m.rename_sort_by_name()}
+    >
+      <span class="truncate">{m.rename_original_name()}</span>
+      {@render sortIcon("name")}
+    </button>
     {#if showPath}
       {@render divider("name-path")}
-      <span class="truncate">{m.rename_path()}</span>
+      <button
+        type="button"
+        class="flex min-w-0 items-center gap-1 truncate text-left hover:text-foreground"
+        onclick={() => onSort?.("path")}
+        aria-label={m.rename_sort_by_path()}
+        title={m.rename_sort_by_path()}
+      >
+        <span class="truncate">{m.rename_path()}</span>
+        {@render sortIcon("path")}
+      </button>
       {@render divider("path-preview")}
     {:else}
       {@render divider("name-preview")}

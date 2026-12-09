@@ -16,6 +16,12 @@ export function ruleTypeName(type: RenameRuleType): string {
       return m.rename_rule_add_suffix();
     case "insert-text":
       return m.rename_rule_insert();
+    case "serial-number":
+      return m.rename_rule_serial_number();
+    case "serial-replace":
+      return m.rename_rule_serial_replace();
+    case "serial-pad":
+      return m.rename_rule_serial_pad();
   }
 }
 
@@ -26,5 +32,7 @@ export function operationGroupName(id: OperationGroup["id"]): string {
       return m.rename_group_find_replace();
     case "add-text":
       return m.rename_group_add_text();
+    case "serial-number":
+      return m.rename_group_serial_number();
   }
 }

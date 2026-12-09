@@ -21,7 +21,7 @@
   import { m } from "#libs/i18n/paraglide/messages";
   import { toast } from "#libs/utils/toast";
   import { pickFiles } from "#libs/rename/file-picker";
-  import { SHOW_PATH_STORAGE_KEY } from "#libs/rename/columns";
+  import { SHOW_PATH_STORAGE_KEY, type FileListSort, type SortKey } from "#libs/rename/columns";
   import { splitPath } from "#libs/rename/preview";
   import { createPreviewClient } from "#libs/rename/preview-client";
   import { createRule } from "#libs/rename/rules";
@@ -61,6 +61,37 @@
 
   /** 是否显示路径列：存量偏好，坏值回落隐藏 */
   let showPath = $state(loadShowPath());
+
+  /** 文件列表排序：空表示加入顺序 */
+  let sort = $state<FileListSort | null>(null);
+
+  /** 点击列头循环切换：无 → 升序 → 降序 → 无（恢复加入顺序） */
+  function cycleSort(key: SortKey): void {
+    if (sort?.key !== key) {
+      sort = { key, order: "asc" };
+    } else if (sort.order === "asc") {
+      sort = { key, order: "desc" };
+    } else {
+      sort = null;
+    }
+    applySort();
+  }
+
+  /** 按当前排序重排列表；序号恒按重排后的位置取值 */
+  function applySort(): void {
+    const current = sort;
+    if (current === null) {
+      files = [...files].sort((a, b) => (a.addedIndex ?? 0) - (b.addedIndex ?? 0));
+      return;
+    }
+    const collator = new Intl.Collator(undefined, { numeric: true });
+    const direction = current.order === "asc" ? 1 : -1;
+    files = [...files].sort((a, b) => {
+      const left = current.key === "name" ? a.name : a.dir;
+      const right = current.key === "name" ? b.name : b.dir;
+      return collator.compare(left, right) * direction;
+    });
+  }
 
   /** 后端权威预览报告；空时回落原名展示 */
   let report = $state<PreviewReport | null>(null);
@@ -149,6 +180,9 @@
     }
   });
 
+  /** 加入顺序号：恢复原序用，单调递增 */
+  let nextAddedIndex = 0;
+
   /** 拖放路径去重并入列表 */
   function addPaths(paths: string[]): void {
     const seen = new SvelteSet(files.map((file) => `${file.dir}/${file.name}`));
@@ -159,7 +193,7 @@
         continue;
       }
       seen.add(key);
-      files.push({ id: crypto.randomUUID(), dir, name });
+      files.push({ id: crypto.randomUUID(), dir, name, addedIndex: nextAddedIndex++ });
     }
   }
 
@@ -407,7 +441,7 @@
             </Button>
           </div>
         </div>
-        <FileTable {rows} {showPath} {dirs} onRemove={removeFile} />
+        <FileTable {rows} {showPath} {dirs} {sort} onSort={cycleSort} onRemove={removeFile} />
         {#if applyNotice !== null}
           <div
             class="flex shrink-0 items-start justify-between gap-2 border-t border-destructive/30 bg-destructive/10 px-4 py-1.5 text-xs"

@@ -49,4 +49,39 @@ describe("createRule", () => {
       text: "",
     });
   });
+
+  it("插入序号默认格式与起点", () => {
+    expect(createRule("serial-number", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "serial-number",
+      format: "#N",
+      start: 0,
+      step: 1,
+      digits: 3,
+      position: 0,
+    });
+  });
+
+  it("替换为序号默认整名替换", () => {
+    expect(createRule("serial-replace", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "serial-replace",
+      format: "#N",
+      start: 0,
+      step: 1,
+      digits: 3,
+    });
+  });
+
+  it("序号补齐默认补末尾两位", () => {
+    expect(createRule("serial-pad", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "serial-pad",
+      target: "trailing",
+      digits: 2,
+    });
+  });
 });

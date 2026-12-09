@@ -37,5 +37,32 @@ export function createRule(type: RenameRuleType, id: string): RenameRule {
       const rule: RenameRule = { ...base, type, position: -1, text: "" };
       return rule;
     }
+    case "serial-number": {
+      const rule: RenameRule = {
+        ...base,
+        type,
+        format: "#N",
+        start: 0,
+        step: 1,
+        digits: 3,
+        position: 0,
+      };
+      return rule;
+    }
+    case "serial-replace": {
+      const rule: RenameRule = {
+        ...base,
+        type,
+        format: "#N",
+        start: 0,
+        step: 1,
+        digits: 3,
+      };
+      return rule;
+    }
+    case "serial-pad": {
+      const rule: RenameRule = { ...base, type, target: "trailing", digits: 2 };
+      return rule;
+    }
   }
 }

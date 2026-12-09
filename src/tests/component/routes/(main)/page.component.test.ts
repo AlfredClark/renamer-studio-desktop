@@ -82,9 +82,18 @@ function dropHandler(): DropHandler {
   return calls[0][0];
 }
 
+/** 断言两行在文档中的前后顺序 */
+function expectOrder(first: string, second: string): void {
+  const firstNode = screen.getByText(first);
+  const secondNode = screen.getByText(second);
+  expect(
+    firstNode.compareDocumentPosition(secondNode) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+}
+
 /** 最小预览实现：启用的规则按序作用于主名（语义近似，精确语义由 cargo test 覆盖） */
 function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
-  const rows = files.map((file) => {
+  const rows = files.map((file, fileIndex) => {
     const dot = file.name.lastIndexOf(".");
     const stem = dot <= 0 ? file.name : file.name.slice(0, dot);
     const ext = dot <= 0 ? "" : file.name.slice(dot);
@@ -107,6 +116,38 @@ function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
                 ? Math.max(0, chars.length + rule.position + 1)
                 : Math.min(rule.position, chars.length);
             return `${chars.slice(0, index).join("")}${rule.text}${chars.slice(index).join("")}`;
+          }
+          case "serial-number": {
+            const width = Math.max(1, rule.digits);
+            const raw = String(Math.max(0, rule.start + fileIndex * rule.step));
+            const padded = raw.length >= width ? raw : "0".repeat(width - raw.length) + raw;
+            const numbered = rule.format.split("#N").join(padded);
+            const chars = [...current];
+            const index =
+              rule.position < 0
+                ? Math.max(0, chars.length + rule.position + 1)
+                : Math.min(rule.position, chars.length);
+            return `${chars.slice(0, index).join("")}${numbered}${chars.slice(index).join("")}`;
+          }
+          case "serial-replace": {
+            if (rule.format === "") return current;
+            const width = Math.max(1, rule.digits);
+            const raw = String(Math.max(0, rule.start + fileIndex * rule.step));
+            const padded = raw.length >= width ? raw : "0".repeat(width - raw.length) + raw;
+            return rule.format.split("#N").join(padded);
+          }
+          case "serial-pad": {
+            const width = Math.max(1, rule.digits);
+            const found =
+              rule.target === "trailing" ? current.match(/(\d+)$/) : current.match(/(\d+)/);
+            if (found === null || found.index === undefined) return current;
+            const digits = found[1] ?? "";
+            if (digits === "") return current;
+            const padded =
+              digits.length >= width ? digits : "0".repeat(width - digits.length) + digits;
+            return (
+              current.slice(0, found.index) + padded + current.slice(found.index + digits.length)
+            );
           }
         }
       }, stem);
@@ -297,6 +338,105 @@ describe("首页工作台", () => {
 
     await user.type(screen.getByLabelText("Text"), "x_");
     expect(await screen.findByText("x_a.txt")).not.toBeNull();
+  });
+
+  it("添加序号后按列表位置编号", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/b.txt", "/tmp/a.txt"] } });
+    await screen.findByText("2 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Serial numbers")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Insert serial number"));
+    expect(await screen.findByText("2 files · 1 rules · 0 conflicts")).not.toBeNull();
+
+    // 默认格式 #N、起始 0、步长 1、3 位、前缀：按当前列表顺序编号
+    expect(await screen.findByText("000b.txt")).not.toBeNull();
+    expect(await screen.findByText("001a.txt")).not.toBeNull();
+  });
+
+  it("替换为序号后整名替换", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/a.txt", "/tmp/b.txt"] } });
+    await screen.findByText("2 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Serial numbers")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Replace with serial"));
+    expect(await screen.findByText("2 files · 1 rules · 0 conflicts")).not.toBeNull();
+
+    // 默认格式 #N、起始 0、步长 1、3 位：原名整体被替换
+    expect(await screen.findByText("000.txt")).not.toBeNull();
+    expect(await screen.findByText("001.txt")).not.toBeNull();
+  });
+
+  it("序号补齐规范末尾数字", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/img1.jpg", "/tmp/img10.jpg"] } });
+    await screen.findByText("2 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Serial numbers")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Pad serial numbers"));
+    expect(await screen.findByText("2 files · 1 rules · 0 conflicts")).not.toBeNull();
+
+    // 默认补齐末尾数字到 2 位
+    expect(await screen.findByText("img01.jpg")).not.toBeNull();
+    expect(screen.getAllByText("img10.jpg")).toHaveLength(2);
+  });
+
+  it("点击原名列头循环切换排序，编号跟随新顺序", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/b.txt", "/tmp/a.txt", "/tmp/c.txt"] } });
+    await screen.findByText("3 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Serial numbers")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Insert serial number"));
+    expect(await screen.findByText("000b.txt")).not.toBeNull();
+
+    const sortButton = () => screen.getByRole("button", { name: "Sort by name" });
+
+    // 升序：a、b、c（等新预览落定后断言顺序）
+    await user.click(sortButton());
+    await vi.waitFor(() => {
+      expectOrder("000a.txt", "001b.txt");
+      expectOrder("001b.txt", "002c.txt");
+    });
+
+    // 降序：c、b、a
+    await user.click(sortButton());
+    await vi.waitFor(() => {
+      expectOrder("000c.txt", "001b.txt");
+      expectOrder("001b.txt", "002a.txt");
+    });
+
+    // 回到加入顺序：b、a、c
+    await user.click(sortButton());
+    await vi.waitFor(() => {
+      expectOrder("000b.txt", "001a.txt");
+      expectOrder("001a.txt", "002c.txt");
+    });
   });
 
   it("后端预览失败保旧行并提示", async () => {

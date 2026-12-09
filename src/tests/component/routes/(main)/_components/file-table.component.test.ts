@@ -41,6 +41,54 @@ describe("文件表", () => {
     expect(screen.getByText("Duplicate name")).not.toBeNull();
   });
 
+  it("列头点击切换排序并回传键", async () => {
+    const user = userEvent.setup();
+    const onSort = vi.fn();
+    const rows: PreviewRow[] = [{ id: "1", original: "a.txt", preview: "b.txt", conflicts: [] }];
+    render(FileTable, {
+      props: { rows, showPath: true, dirs: new Map([["1", "/tmp"]]), onSort, onRemove: vi.fn() },
+    });
+
+    // 无排序态：两列都是双向图标
+    expect(screen.getAllByRole("button", { name: "Sort by name" })).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Sort by name" }));
+    expect(onSort).toHaveBeenCalledWith("name");
+    await user.click(screen.getByRole("button", { name: "Sort by path" }));
+    expect(onSort).toHaveBeenCalledWith("path");
+  });
+
+  it("排序状态切换指示图标", () => {
+    const rows: PreviewRow[] = [{ id: "1", original: "a.txt", preview: "b.txt", conflicts: [] }];
+    const { unmount } = render(FileTable, {
+      props: {
+        rows,
+        showPath: true,
+        dirs: new Map([["1", "/tmp"]]),
+        sort: { key: "name", order: "asc" },
+        onRemove: vi.fn(),
+      },
+    });
+
+    const nameHeader = screen.getByRole("button", { name: "Sort by name" });
+    expect(nameHeader.querySelector("svg.lucide-arrow-up")).not.toBeNull();
+    const pathHeader = screen.getByRole("button", { name: "Sort by path" });
+    expect(pathHeader.querySelector("svg.lucide-chevrons-up-down")).not.toBeNull();
+    unmount();
+
+    render(FileTable, {
+      props: {
+        rows,
+        showPath: true,
+        dirs: new Map([["1", "/tmp"]]),
+        sort: { key: "name", order: "desc" },
+        onRemove: vi.fn(),
+      },
+    });
+    expect(
+      screen.getByRole("button", { name: "Sort by name" }).querySelector("svg.lucide-arrow-down"),
+    ).not.toBeNull();
+  });
+
   it("路径列默认隐藏，显隐切换列与分隔条", () => {
     const rows: PreviewRow[] = [{ id: "1", original: "a.txt", preview: "b.txt", conflicts: [] }];
     const dirs = new Map([["1", "/tmp"]]);

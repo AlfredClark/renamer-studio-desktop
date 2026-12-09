@@ -1,6 +1,7 @@
 <script lang="ts">
   // 规则参数表单：查找类共用查找替换输入与区分大小写开关，前后缀共用文本输入，
   // 插入为位置 + 文本；可用性由后端预览报告给出，前端不再自行校验。
+  import { Button } from "#components/shadcn-svelte/button";
   import { Input } from "#components/shadcn-svelte/input";
   import { Switch } from "#components/shadcn-svelte/switch";
   import { m } from "#libs/i18n/paraglide/messages";
@@ -91,5 +92,144 @@
       </label>
     </div>
     <p class="text-xs text-muted-foreground">{m.rename_insert_position_hint()}</p>
+  </div>
+{:else if rule.type === "serial-number"}
+  <div class="flex flex-col gap-2">
+    <label class="flex flex-col gap-1 text-xs">
+      {m.rename_serial_format()}
+      <Input
+        value={rule.format}
+        placeholder={m.rename_serial_format_placeholder()}
+        oninput={(event) => onUpdate({ ...rule, format: event.currentTarget.value })}
+      />
+    </label>
+    <div class="grid grid-cols-2 gap-2">
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_serial_start()}
+        <Input
+          type="number"
+          value={rule.start}
+          oninput={(event) =>
+            onUpdate({ ...rule, start: toNumber(event.currentTarget.value, rule.start) })}
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_serial_step()}
+        <Input
+          type="number"
+          value={rule.step}
+          oninput={(event) =>
+            onUpdate({ ...rule, step: toNumber(event.currentTarget.value, rule.step) })}
+        />
+      </label>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_serial_digits()}
+        <Input
+          type="number"
+          value={rule.digits}
+          min={1}
+          oninput={(event) =>
+            onUpdate({
+              ...rule,
+              digits: Math.max(1, toNumber(event.currentTarget.value, rule.digits)),
+            })}
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_insert_position()}
+        <Input
+          type="number"
+          value={rule.position}
+          oninput={(event) =>
+            onUpdate({ ...rule, position: toNumber(event.currentTarget.value, rule.position) })}
+        />
+      </label>
+    </div>
+    <p class="text-xs text-muted-foreground">{m.rename_insert_position_hint()}</p>
+  </div>
+{:else if rule.type === "serial-replace"}
+  <div class="flex flex-col gap-2">
+    <label class="flex flex-col gap-1 text-xs">
+      {m.rename_serial_format()}
+      <Input
+        value={rule.format}
+        placeholder={m.rename_serial_format_placeholder()}
+        oninput={(event) => onUpdate({ ...rule, format: event.currentTarget.value })}
+      />
+    </label>
+    <div class="grid grid-cols-2 gap-2">
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_serial_start()}
+        <Input
+          type="number"
+          value={rule.start}
+          oninput={(event) =>
+            onUpdate({ ...rule, start: toNumber(event.currentTarget.value, rule.start) })}
+        />
+      </label>
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_serial_step()}
+        <Input
+          type="number"
+          value={rule.step}
+          oninput={(event) =>
+            onUpdate({ ...rule, step: toNumber(event.currentTarget.value, rule.step) })}
+        />
+      </label>
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_serial_digits()}
+        <Input
+          type="number"
+          value={rule.digits}
+          min={1}
+          oninput={(event) =>
+            onUpdate({
+              ...rule,
+              digits: Math.max(1, toNumber(event.currentTarget.value, rule.digits)),
+            })}
+        />
+      </label>
+    </div>
+  </div>
+{:else if rule.type === "serial-pad"}
+  <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-1 text-xs">
+      {m.rename_serial_pad_target()}
+      <div class="flex gap-1">
+        <Button
+          class="flex-1"
+          variant={rule.target === "trailing" ? "default" : "outline"}
+          size="sm"
+          onclick={() => onUpdate({ ...rule, target: "trailing" })}
+        >
+          {m.rename_serial_pad_trailing()}
+        </Button>
+        <Button
+          class="flex-1"
+          variant={rule.target === "leading" ? "default" : "outline"}
+          size="sm"
+          onclick={() => onUpdate({ ...rule, target: "leading" })}
+        >
+          {m.rename_serial_pad_leading()}
+        </Button>
+      </div>
+    </div>
+    <label class="flex flex-col gap-1 text-xs">
+      {m.rename_serial_digits()}
+      <Input
+        type="number"
+        value={rule.digits}
+        min={1}
+        oninput={(event) =>
+          onUpdate({
+            ...rule,
+            digits: Math.max(1, toNumber(event.currentTarget.value, rule.digits)),
+          })}
+      />
+    </label>
   </div>
 {/if}

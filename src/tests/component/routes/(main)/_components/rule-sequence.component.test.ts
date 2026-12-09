@@ -174,6 +174,43 @@ describe("规则序列", () => {
     expect(onAdd).toHaveBeenCalledWith("insert-text");
   });
 
+  it("悬停序号编号分组，三个操作分别回传类型", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd,
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Serial numbers")).closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Insert serial number"));
+    expect(onAdd).toHaveBeenCalledWith("serial-number");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup = (await screen.findByText("Serial numbers")).closest("button");
+    await user.hover(regroup as HTMLButtonElement);
+    await user.click(await screen.findByText("Replace with serial"));
+    expect(onAdd).toHaveBeenCalledWith("serial-replace");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup2 = (await screen.findByText("Serial numbers")).closest("button");
+    await user.hover(regroup2 as HTMLButtonElement);
+    await user.click(await screen.findByText("Pad serial numbers"));
+    expect(onAdd).toHaveBeenCalledWith("serial-pad");
+  });
+
   it("插入字符表单回传位置与文本", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();
@@ -205,6 +242,101 @@ describe("规则序列", () => {
     await user.clear(screen.getByRole("spinbutton"));
     await user.type(screen.getByRole("spinbutton"), "2");
     expect(onUpdate).toHaveBeenCalledWith({ ...insertRule, position: 2 });
+  });
+
+  it("序号表单回传格式与起步参数", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const serialRule: RenameRule = {
+      id: "s1",
+      enabled: true,
+      type: "serial-number",
+      format: "#N",
+      start: 0,
+      step: 1,
+      digits: 3,
+      position: 0,
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [serialRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Format")).not.toBeNull();
+    expect(screen.getByText("Start")).not.toBeNull();
+    expect(screen.getByText("Step")).not.toBeNull();
+    expect(screen.getByText("Digits")).not.toBeNull();
+    await user.type(screen.getByLabelText("Format"), "No.");
+    expect(onUpdate).toHaveBeenCalledWith({ ...serialRule, format: "#NNo." });
+  });
+
+  it("替换为序号表单回传格式", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const replaceRule: RenameRule = {
+      id: "s2",
+      enabled: true,
+      type: "serial-replace",
+      format: "#N",
+      start: 0,
+      step: 1,
+      digits: 3,
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [replaceRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Format")).not.toBeNull();
+    await user.type(screen.getByLabelText("Format"), "-end");
+    expect(onUpdate).toHaveBeenCalledWith({ ...replaceRule, format: "#N-end" });
+  });
+
+  it("序号补齐表单切换目标并回传位数", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const padRule: RenameRule = {
+      id: "s3",
+      enabled: true,
+      type: "serial-pad",
+      target: "trailing",
+      digits: 2,
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [padRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Target digits")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Leading digits" }));
+    expect(onUpdate).toHaveBeenCalledWith({ ...padRule, target: "leading" });
   });
 
   it("开关切换回传整条规则", async () => {

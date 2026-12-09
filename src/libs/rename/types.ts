@@ -17,6 +17,10 @@ export type {
   PreviewRow,
   RenameRule,
   RuleValidity,
+  SerialPadParams,
+  SerialPadTarget,
+  SerialParams,
+  SerialReplaceParams,
 } from "#libs/commands/bindings";
 
 /** 规则类型：决定参数结构与引擎分支 */

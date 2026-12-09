@@ -25,9 +25,9 @@ export const commands = {
 	/**  删除指定常用及其文件；不存在返回假（幂等） */
 	deleteFavorite: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_favorite", { name }, options),
 	/**  计算预览：规则按序作用于主名，扩展名保持不变；非法正则的规则整条跳过 */
-	previewNames: (files: FileItem[], rules: RenameRule[], options?: InvokeOptions) => __TAURI_INVOKE<PreviewReport>("preview_names", { files, rules }, options),
+	previewNames: (files: FileItem_Deserialize[], rules: RenameRule[], options?: InvokeOptions) => __TAURI_INVOKE<PreviewReport>("preview_names", { files, rules }, options),
 	/**  应用重命名：权威复算 → 期望比对 → 预检 → 逐项改名，任一步中止即零写盘 */
-	applyRename: (files: FileItem[], rules: RenameRule[], expected: ExpectedName[], options?: InvokeOptions) => __TAURI_INVOKE<ApplyReport_Serialize>("apply_rename", { files, rules, expected }, options),
+	applyRename: (files: FileItem_Deserialize[], rules: RenameRule[], expected: ExpectedName[], options?: InvokeOptions) => __TAURI_INVOKE<ApplyReport_Serialize>("apply_rename", { files, rules, expected }, options),
 	/**  采集运行平台信息；单项缺失时回落 `"unknown"`，绝不抛错 */
 	getSystemInfo: (options?: InvokeOptions) => __TAURI_INVOKE<SystemInfo>("get_system_info", undefined, options),
 	/**  真退出应用进程；调用后进程结束，结果体永不可达（按 `CommandResult<()>` 保持命令类型统一） */
@@ -312,13 +312,30 @@ export type FileApplyResult_Serialize = {
 };
 
 /**  待重命名文件：目录与文件名分离存放 */
-export type FileItem = {
+export type FileItem = FileItem_Serialize | FileItem_Deserialize;
+
+/**  待重命名文件：目录与文件名分离存放 */
+export type FileItem_Deserialize = {
 	/**  列表唯一标识 */
 	id: string,
 	/**  所在目录 */
 	dir: string,
 	/**  含扩展名的完整文件名 */
 	name: string,
+	/**  加入顺序：前端维护，恢复原序用，引擎忽略 */
+	addedIndex?: number,
+};
+
+/**  待重命名文件：目录与文件名分离存放 */
+export type FileItem_Serialize = {
+	/**  列表唯一标识 */
+	id: string,
+	/**  所在目录 */
+	dir: string,
+	/**  含扩展名的完整文件名 */
+	name: string,
+	/**  加入顺序：前端维护，恢复原序用，引擎忽略 */
+	addedIndex: number,
 };
 
 /**  单文件结局 */
@@ -411,7 +428,19 @@ export type RenameRule =
 /**  插入字符规则 */
 {
 	type: "insert-text",
-} & InsertParams;
+} & InsertParams | 
+/**  插入序号规则：按文件在列表中的位置编号 */
+{
+	type: "serial-number",
+} & SerialParams | 
+/**  替换为序号规则：整名替换为格式化序号 */
+{
+	type: "serial-replace",
+} & SerialReplaceParams | 
+/**  序号补齐规则：规范已有数字串的宽度，不改变数字本身 */
+{
+	type: "serial-pad",
+} & SerialPadParams;
 
 /**  单条规则的可用性：非法正则或含不支持的替换符时应用被阻止 */
 export type RuleValidity = {
@@ -429,6 +458,59 @@ export type SaveFavoriteResult = {
 	name: string,
 	/**  是否覆盖了同名常用 */
 	overwritten: boolean,
+};
+
+/**  序号补齐公共参数：规范已有数字串的宽度，不改变数字本身 */
+export type SerialPadParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  补齐哪个数字串 */
+	target: SerialPadTarget,
+	/**  最小宽度：不足左补零，超出不截断 */
+	digits: number,
+};
+
+/**  序号补齐目标：补齐第几个数字串 */
+export type SerialPadTarget = 
+/**  末尾数字串 */
+"trailing" | 
+/**  首个数字串 */
+"leading";
+
+/**  序号公共参数：按文件在列表中的位置编号 */
+export type SerialParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  序号格式：`#N` 为序号占位符，空时整条跳过 */
+	format: string,
+	/**  起始值 */
+	start: number,
+	/**  步长：允许负数与零 */
+	step: number,
+	/**  最小宽度：不足左补零，超出不截断 */
+	digits: number,
+	/**  插入位置：0 表示开头，-1 表示结尾，超出范围贴靠两端 */
+	position: number,
+};
+
+/**  替换为序号公共参数：整名替换为格式化序号 */
+export type SerialReplaceParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  序号格式：`#N` 为序号占位符，空时整条跳过 */
+	format: string,
+	/**  起始值 */
+	start: number,
+	/**  步长：允许负数与零 */
+	step: number,
+	/**  最小宽度：不足左补零，超出不截断 */
+	digits: number,
 };
 
 /**  运行平台信息：经 `tauri-plugin-os` 采集，全字段必填，前端逐行展示 */
