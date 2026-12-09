@@ -4,11 +4,13 @@
 import InfoIcon from "@lucide/svelte/icons/info";
 import HouseIcon from "@lucide/svelte/icons/house";
 import SettingsIcon from "@lucide/svelte/icons/settings";
+import StarIcon from "@lucide/svelte/icons/star";
 import { m } from "#libs/i18n/paraglide/messages";
 
 /** 导航标签清单，数组顺序即渲染顺序；`as const` 保留路径字面量类型，注册错路由会在编译期报错 */
 export const NAV_TABS = [
   { path: "/", label: m.nav_home, icon: HouseIcon },
+  { path: "/favorites", label: m.nav_favorites, icon: StarIcon },
   { path: "/settings", label: m.nav_settings, icon: SettingsIcon },
   { path: "/about", label: m.nav_about, icon: InfoIcon },
 ] as const;
@@ -27,10 +29,12 @@ export type NavTabPath = NavTab["path"];
  * `/(main)/settings`），`"/settings"` 会报类型错；pathname 形态不带前导 `/`，
  * 根路径对应用空串（`resolve("")` 即 `"/"`）。
  */
-export function toPathname(path: NavTabPath): "" | "about" | "settings" {
+export function toPathname(path: NavTabPath): "" | "favorites" | "about" | "settings" {
   switch (path) {
     case "/":
       return "";
+    case "/favorites":
+      return "favorites";
     case "/about":
       return "about";
     case "/settings":

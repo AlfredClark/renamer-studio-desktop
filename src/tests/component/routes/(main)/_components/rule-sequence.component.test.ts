@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/svelte";
 import userEvent from "@testing-library/user-event";
 import RuleSequence from "../../../../../routes/(main)/_components/rule-sequence.svelte";
+import type { FavoriteMeta } from "#libs/commands/types";
 import type { RenameRule } from "#libs/rename/types";
 
 // bits-ui 下拉在 jsdom 下缺失浏览器 API，就地补齐。
@@ -63,6 +64,9 @@ describe("规则序列", () => {
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
         onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
@@ -91,6 +95,9 @@ describe("规则序列", () => {
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
         onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
@@ -115,6 +122,9 @@ describe("规则序列", () => {
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
         onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
@@ -138,6 +148,9 @@ describe("规则序列", () => {
         onUpdate,
         onRemove: vi.fn(),
         onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
@@ -156,6 +169,9 @@ describe("规则序列", () => {
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
         onMove,
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
@@ -181,6 +197,9 @@ describe("规则序列", () => {
         onUpdate: vi.fn(),
         onRemove,
         onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
@@ -197,6 +216,9 @@ describe("规则序列", () => {
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
         onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
@@ -212,11 +234,226 @@ describe("规则序列", () => {
         onUpdate: vi.fn(),
         onRemove: vi.fn(),
         onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
       },
     });
 
     expect(
       screen.getByText("Replacement contains placeholders the engine does not support"),
     ).not.toBeNull();
+  });
+
+  it("有规则时显示保存与清空，清空回传", async () => {
+    const user = userEvent.setup();
+    const onClearAll = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [plainRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        onRequestSave: vi.fn(),
+        onClearAll,
+      },
+    });
+
+    await user.click(screen.getByRole("button", { name: "Clear rules" }));
+    expect(onClearAll).toHaveBeenCalledOnce();
+  });
+
+  it("底部栏隐藏时不展示导入与保存入口", () => {
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        favorites: [{ name: "去水印", ruleCount: 1, savedAt: "2026-01-01T00:00:00+00:00" }],
+        showFooter: false,
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    expect(screen.queryByRole("combobox", { name: "Import favorite" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save as favorite" })).toBeNull();
+  });
+
+  it("编辑器保存按钮按可用态启用禁用并回传", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const { unmount } = render(RuleSequence, {
+      props: {
+        rules: [plainRule],
+        validity: [],
+        showFooter: false,
+        title: "去水印",
+        canSave: false,
+        onSave,
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("去水印")).not.toBeNull();
+    const disabled = screen.getByRole("button", { name: "Save" });
+    expect(disabled as HTMLButtonElement).toHaveProperty("disabled", true);
+    await user.click(disabled);
+    expect(onSave).not.toHaveBeenCalled();
+    unmount();
+
+    render(RuleSequence, {
+      props: {
+        rules: [plainRule],
+        validity: [],
+        showFooter: false,
+        onSave,
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
+  it("二级菜单可向左侧展开（右栏使用）", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        submenuSide: "left",
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    const submenu = (await screen.findByText("Plain find")).closest("div[class*='absolute']");
+    expect(submenu?.className).toContain("right-full");
+    expect(submenu?.className).not.toContain("left-full");
+    // 左侧展开时箭头在分组名左侧
+    expect((group as HTMLButtonElement).children[0]?.tagName).toBe("svg");
+    unmount();
+
+    // 默认向右侧展开（首页左栏），箭头在分组名右侧
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const groupRight = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(groupRight as HTMLButtonElement);
+    const submenuRight = (await screen.findByText("Plain find")).closest("div[class*='absolute']");
+    expect(submenuRight?.className).toContain("left-full");
+    expect((groupRight as HTMLButtonElement).children[0]?.tagName).toBe("SPAN");
+  });
+
+  it("空列表显示导入常用，下拉选中后回传名称", async () => {
+    const user = userEvent.setup();
+    const onImportFavorite = vi.fn();
+    const favorites: FavoriteMeta[] = [
+      { name: "去水印", ruleCount: 2, savedAt: "2026-01-01T00:00:00+00:00" },
+    ];
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        favorites,
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        onImportFavorite,
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Import favorite" }));
+    await user.click(await screen.findByText("去水印"));
+    expect(onImportFavorite).toHaveBeenCalledWith("去水印");
+  });
+
+  it("导入按钮居中且宽度受限，下拉框宽度不受影响", () => {
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        favorites: [{ name: "去水印", ruleCount: 1, savedAt: "2026-01-01T00:00:00+00:00" }],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    const trigger = screen.getByRole("combobox", { name: "Import favorite" });
+    expect(trigger.className).toContain("max-w-64");
+    expect(trigger.closest("div.flex")?.className).toContain("justify-center");
+  });
+
+  it("空列表且无常用时展示空态", async () => {
+    const user = userEvent.setup();
+    const onImportFavorite = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        favorites: [],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        onImportFavorite,
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Import favorite" }));
+    expect(await screen.findByText("No favorites available")).not.toBeNull();
+    expect(onImportFavorite).not.toHaveBeenCalled();
+  });
+
+  it("有规则时显示保存为常用，点击回传请求", async () => {
+    const user = userEvent.setup();
+    const onRequestSave = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [plainRule],
+        validity: [],
+        favorites: [{ name: "去水印", ruleCount: 1, savedAt: "2026-01-01T00:00:00+00:00" }],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        onImportFavorite: vi.fn(),
+        onRequestSave,
+      },
+    });
+
+    expect(screen.queryByRole("combobox", { name: "Import favorite" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Save as favorite" }));
+    expect(onRequestSave).toHaveBeenCalledOnce();
   });
 });

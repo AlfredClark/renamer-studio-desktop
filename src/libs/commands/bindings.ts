@@ -14,6 +14,16 @@ export const commands = {
 	 *  界面语言亦经此切换——运行时 `rust_i18n` 由 `config::apply_runtime_effects` 统一同步。
 	 */
 	updateConfig: (patch: ConfigPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Config_Serialize>("update_config", { patch }, options),
+	/**  列出常用操作元数据（保存时间倒序），目录不存在时返回空列表 */
+	listFavorites: (options?: InvokeOptions) => __TAURI_INVOKE<FavoriteMeta[]>("list_favorites", undefined, options),
+	/**  列出常用操作详情（含规则，供常用页展示与首页导入） */
+	listFavoriteDetails: (options?: InvokeOptions) => __TAURI_INVOKE<Favorite[]>("list_favorite_details", undefined, options),
+	/**  保存常用操作；重名且未确认覆盖时报错，由前端先确认 */
+	saveFavorite: (name: string, rules: RenameRule[], overwrite: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SaveFavoriteResult>("save_favorite", { name, rules, overwrite }, options),
+	/**  校验规则可用性（无需文件）：供编辑器实时提示与保存门禁 */
+	validateRules: (rules: RenameRule[], options?: InvokeOptions) => __TAURI_INVOKE<RuleValidity[]>("validate_rules", { rules }, options),
+	/**  删除指定常用及其文件；不存在返回假（幂等） */
+	deleteFavorite: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_favorite", { name }, options),
 	/**  计算预览：规则按序作用于主名，扩展名保持不变；非法正则的规则整条跳过 */
 	previewNames: (files: FileItem[], rules: RenameRule[], options?: InvokeOptions) => __TAURI_INVOKE<PreviewReport>("preview_names", { files, rules }, options),
 	/**  应用重命名：权威复算 → 期望比对 → 预检 → 逐项改名，任一步中止即零写盘 */
@@ -248,6 +258,26 @@ export type ExpectedName = {
 	preview: string,
 };
 
+/**  常用操作详情：名称、保存时间与完整规则 */
+export type Favorite = {
+	/**  显示名称 */
+	name: string,
+	/**  保存时间（UTC RFC3339） */
+	savedAt: string,
+	/**  规则序列 */
+	rules: RenameRule[],
+};
+
+/**  常用操作元数据：导入下拉的轻量展示 */
+export type FavoriteMeta = {
+	/**  显示名称 */
+	name: string,
+	/**  规则条数 */
+	ruleCount: number,
+	/**  保存时间（UTC RFC3339） */
+	savedAt: string,
+};
+
 /**  单文件执行结果 */
 export type FileApplyResult = FileApplyResult_Serialize | FileApplyResult_Deserialize;
 
@@ -357,6 +387,14 @@ export type RuleValidity = {
 	valid: boolean,
 	/**  替换串是否含 JS 专有替换符 */
 	unsupportedReplacement: boolean,
+};
+
+/**  保存结果 */
+export type SaveFavoriteResult = {
+	/**  保存的显示名称 */
+	name: string,
+	/**  是否覆盖了同名常用 */
+	overwritten: boolean,
 };
 
 /**  运行平台信息：经 `tauri-plugin-os` 采集，全字段必填，前端逐行展示 */

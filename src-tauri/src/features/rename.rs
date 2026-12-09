@@ -325,7 +325,8 @@ fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameCon
 }
 
 /// 单条规则的可用性
-fn rule_validity(rule: &RenameRule) -> RuleValidity {
+/// 单条规则的可用性：非法正则标 `valid: false`，含 JS 专有替换符标 `unsupported_replacement`
+pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
     let (params, is_regex) = rule.parts();
     let valid = !is_regex || params.find.is_empty() || is_regex_valid(&params.find);
     RuleValidity {

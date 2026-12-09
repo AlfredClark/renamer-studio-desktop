@@ -41,6 +41,9 @@ const toastMocks = vi.hoisted(() => ({
 }));
 const previewNamesMock = vi.hoisted(() => vi.fn());
 const applyRenameMock = vi.hoisted(() => vi.fn());
+const listFavoritesMock = vi.hoisted(() => vi.fn());
+const listFavoriteDetailsMock = vi.hoisted(() => vi.fn());
+const saveFavoriteMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: getCurrentWebviewMock,
@@ -53,10 +56,22 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 vi.mock("#libs/utils/toast", () => ({ toast: toastMocks }));
 
 // 命令层整体替身：预览走字面量替换的最小实现（引擎语义由 cargo test 覆盖），
-// 应用默认成功；各用例按需覆写。
+// 应用默认成功，常用列表默认空；各用例按需覆写。
 vi.mock("#libs/commands", () => ({
-  default: { previewNames: previewNamesMock, applyRename: applyRenameMock },
-  commands: { previewNames: previewNamesMock, applyRename: applyRenameMock },
+  default: {
+    previewNames: previewNamesMock,
+    applyRename: applyRenameMock,
+    listFavorites: listFavoritesMock,
+    listFavoriteDetails: listFavoriteDetailsMock,
+    saveFavorite: saveFavoriteMock,
+  },
+  commands: {
+    previewNames: previewNamesMock,
+    applyRename: applyRenameMock,
+    listFavorites: listFavoritesMock,
+    listFavoriteDetails: listFavoriteDetailsMock,
+    saveFavorite: saveFavoriteMock,
+  },
 }));
 
 type DropHandler = (event: { payload: { type: string; paths?: string[] } }) => void;
@@ -116,6 +131,18 @@ function mockApplyOk(): void {
   }));
 }
 
+function mockFavoritesEmpty(): void {
+  listFavoritesMock.mockImplementation(() => ({
+    result: async () => ({ status: "ok", data: [] }),
+  }));
+  listFavoriteDetailsMock.mockImplementation(() => ({
+    result: async () => ({ status: "ok", data: [] }),
+  }));
+  saveFavoriteMock.mockImplementation((name: string) => ({
+    result: async () => ({ status: "ok", data: { name, overwritten: false } }),
+  }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   getCurrentWebviewMock.mockReturnValue({ onDragDropEvent: onDragDropEventMock });
@@ -123,6 +150,7 @@ beforeEach(() => {
   openDialogMock.mockResolvedValue(null);
   mockPreviewOk();
   mockApplyOk();
+  mockFavoritesEmpty();
 });
 
 afterEach(() => {
@@ -344,6 +372,25 @@ describe("首页工作台", () => {
     expect(localStorage.getItem("app.file-list-show-path")).toBe("true");
   });
 
+  it("清空操作一键清空规则", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/a.txt"] } });
+    await screen.findByText("1 files · 0 rules · 0 conflicts");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
+    expect(await screen.findByText("1 files · 1 rules · 0 conflicts")).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Clear rules" }));
+    expect(await screen.findByText("No rules yet, add one above")).not.toBeNull();
+  });
+
   it("状态栏汇总靠右对齐", async () => {
     render(Page);
     await vi.waitFor(() => {
@@ -352,5 +399,110 @@ describe("首页工作台", () => {
 
     const summary = screen.getByText("0 files · 0 rules · 0 conflicts");
     expect(summary.closest("div")?.className).toContain("justify-end");
+  });
+
+  it("空序列时导入常用", async () => {
+    const user = userEvent.setup();
+    const favoriteRule = {
+      id: "old",
+      enabled: true,
+      type: "plain-replace",
+      find: "a",
+      replaceWith: "b",
+      matchCase: false,
+    };
+    listFavoritesMock.mockImplementation(() => ({
+      result: async () => ({
+        status: "ok",
+        data: [{ name: "去水印", ruleCount: 1, savedAt: "2026-01-02T03:04:05+00:00" }],
+      }),
+    }));
+    listFavoriteDetailsMock.mockImplementation(() => ({
+      result: async () => ({
+        status: "ok",
+        data: [{ name: "去水印", savedAt: "2026-01-02T03:04:05+00:00", rules: [favoriteRule] }],
+      }),
+    }));
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    // 等常用加载落态，避免导入时详情尚未就绪
+    await vi.waitFor(() => {
+      expect(listFavoriteDetailsMock).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    await user.click(screen.getByRole("combobox", { name: "Import favorite" }));
+    await user.click(await screen.findByText("去水印"));
+
+    expect(await screen.findByText("0 files · 1 rules · 0 conflicts")).not.toBeNull();
+    expect(screen.getByText("Plain find")).not.toBeNull();
+    await vi.waitFor(() => {
+      expect(toastMocks.success).toHaveBeenCalledWith("Imported 去水印");
+    });
+  });
+
+  it("有规则时保存为常用", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
+
+    await user.click(screen.getByRole("button", { name: "Save as favorite" }));
+    await user.type(screen.getByPlaceholderText("e.g. Watermark cleanup"), "我的常用");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await vi.waitFor(() => {
+      expect(saveFavoriteMock).toHaveBeenCalledWith("我的常用", expect.any(Array), false);
+    });
+    await vi.waitFor(() => {
+      expect(toastMocks.success).toHaveBeenCalledWith("Saved as favorite");
+    });
+  });
+
+  it("重名保存时确认覆盖", async () => {
+    const user = userEvent.setup();
+    listFavoritesMock.mockImplementation(() => ({
+      result: async () => ({
+        status: "ok",
+        data: [{ name: "去水印", ruleCount: 1, savedAt: "2026-01-02T03:04:05+00:00" }],
+      }),
+    }));
+    listFavoriteDetailsMock.mockImplementation(() => ({
+      result: async () => ({ status: "ok", data: [] }),
+    }));
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    // 等常用元数据落态，避免保存时重名判断读到空列表
+    await vi.waitFor(() => {
+      expect(listFavoritesMock).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Find & replace")).closest("button");
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Plain find"));
+
+    await user.click(screen.getByRole("button", { name: "Save as favorite" }));
+    await user.type(screen.getByPlaceholderText("e.g. Watermark cleanup"), "去水印");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("Name already exists")).not.toBeNull();
+    expect(saveFavoriteMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Overwrite" }));
+    await vi.waitFor(() => {
+      expect(saveFavoriteMock).toHaveBeenCalledWith("去水印", expect.any(Array), true);
+    });
   });
 });

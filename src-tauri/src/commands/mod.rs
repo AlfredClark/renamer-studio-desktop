@@ -7,6 +7,7 @@
 #![allow(clippy::unnecessary_wraps)]
 
 pub mod config;
+pub mod favorite;
 pub mod rename;
 pub mod system;
 pub mod updater;
@@ -20,6 +21,11 @@ macro_rules! collect_commands {
             $crate::commands::config::get_config,
             $crate::commands::config::reset_config,
             $crate::commands::config::update_config,
+            $crate::commands::favorite::list_favorites,
+            $crate::commands::favorite::list_favorite_details,
+            $crate::commands::favorite::save_favorite,
+            $crate::commands::favorite::validate_rules,
+            $crate::commands::favorite::delete_favorite,
             $crate::commands::rename::preview_names,
             $crate::commands::rename::apply_rename,
             $crate::commands::system::get_system_info,

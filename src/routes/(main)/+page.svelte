@@ -17,6 +17,7 @@
   import ConfirmDialog from "#components/common/confirm-dialog.svelte";
   import commands from "#libs/commands";
   import { reportCommandFailure } from "#libs/commands/cores";
+  import { favoriteState, findFavorite, loadFavorites } from "#libs/hooks/favorites.svelte";
   import { m } from "#libs/i18n/paraglide/messages";
   import { toast } from "#libs/utils/toast";
   import { pickFiles } from "#libs/rename/file-picker";
@@ -36,6 +37,7 @@
   } from "#libs/rename/types";
   import FileTable from "./_components/file-table.svelte";
   import RuleSequence from "./_components/rule-sequence.svelte";
+  import SaveFavoriteDialog from "./_components/save-favorite-dialog.svelte";
   import { SvelteSet } from "svelte/reactivity";
 
   /** 面板比例存 localStorage：键统一 app. 前缀 */
@@ -72,6 +74,11 @@
   let confirmOpen = $state(false);
   /** 应用执行中 */
   let applying = $state(false);
+  /** 保存为常用弹窗 */
+  let saveOpen = $state(false);
+
+  /** 常用元数据：导入下拉用 */
+  const favoriteMetas = $derived(favoriteState.metas ?? []);
 
   const rows: PreviewRow[] = $derived(
     report?.rows ??
@@ -154,6 +161,36 @@
       seen.add(key);
       files.push({ id: crypto.randomUUID(), dir, name });
     }
+  }
+
+  /** 已有常用名：保存弹窗的重名判断用 */
+  const existingFavoriteNames = $derived(favoriteMetas.map((item) => item.name));
+
+  /** 导入指定常用：重新生成规则标识后整组放入（仅空列表时可触发） */
+  function importFavorite(name: string): void {
+    const favorite = findFavorite(name);
+    if (favorite === undefined) {
+      toast.error(m.rename_import_missing());
+      return;
+    }
+    rules = favorite.rules.map((rule) => ({ ...rule, id: crypto.randomUUID() }));
+    toast.success(m.rename_import_success({ name }));
+  }
+
+  /** 保存为常用：写盘成功后关弹窗并刷新列表，失败保持弹窗可重试 */
+  async function saveFavorite(name: string, overwrite: boolean): Promise<void> {
+    if (rules.length === 0) {
+      return;
+    }
+    const result = await commands.saveFavorite(name, rules, overwrite).result();
+    if (result.status === "error") {
+      reportCommandFailure("[favorites] 保存常用失败", result.error);
+      toast.error(m.rename_save_failed());
+      return;
+    }
+    toast.success(m.rename_save_success());
+    saveOpen = false;
+    await loadFavorites();
   }
 
   /** 添加规则 */
@@ -283,6 +320,7 @@
 
   onMount(() => {
     let unlisten: (() => void) | undefined;
+    void loadFavorites();
     void (async () => {
       try {
         unlisten = await getCurrentWebview().onDragDropEvent((event) => {
@@ -318,10 +356,16 @@
         <RuleSequence
           {rules}
           validity={report?.ruleValidity ?? []}
+          favorites={favoriteMetas}
           onAdd={addRule}
           onUpdate={updateRule}
           onRemove={removeRule}
           onMove={moveRule}
+          onImportFavorite={importFavorite}
+          onRequestSave={() => (saveOpen = true)}
+          onClearAll={() => {
+            rules = [];
+          }}
         />
       </div>
     </ResizablePane>
@@ -413,4 +457,9 @@
   cancelLabel={m.rename_apply_confirm_cancel()}
   confirmLabel={m.rename_apply_confirm_ok()}
   onConfirm={applyRename}
+/>
+<SaveFavoriteDialog
+  bind:open={saveOpen}
+  existingNames={existingFavoriteNames}
+  onSave={saveFavorite}
 />
