@@ -19,11 +19,12 @@ if (typeof ResizeObserver === "undefined") {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
 });
 
 describe("文件表", () => {
   it("空时展示拖放提示", () => {
-    render(FileTable, { props: { rows: [], onRemove: vi.fn() } });
+    render(FileTable, { props: { rows: [], showPath: false, dirs: new Map(), onRemove: vi.fn() } });
 
     expect(screen.getByText("No files yet, drag and drop to add")).not.toBeNull();
   });
@@ -33,18 +34,56 @@ describe("文件表", () => {
       { id: "1", original: "a.jpg", preview: "b.jpg", conflicts: [] },
       { id: "2", original: "b.jpg", preview: "b.jpg", conflicts: ["duplicate"] },
     ];
-    render(FileTable, { props: { rows, onRemove: vi.fn() } });
+    render(FileTable, { props: { rows, showPath: false, dirs: new Map(), onRemove: vi.fn() } });
 
     expect(screen.getByText("Original name")).not.toBeNull();
     expect(screen.getByText("Preview")).not.toBeNull();
     expect(screen.getByText("Duplicate name")).not.toBeNull();
   });
 
+  it("路径列默认隐藏，显隐切换列与分隔条", () => {
+    const rows: PreviewRow[] = [{ id: "1", original: "a.txt", preview: "b.txt", conflicts: [] }];
+    const dirs = new Map([["1", "/tmp"]]);
+    const { unmount } = render(FileTable, {
+      props: { rows, showPath: false, dirs, onRemove: vi.fn() },
+    });
+
+    expect(screen.queryByText("Path")).toBeNull();
+    expect(screen.queryByText("/tmp")).toBeNull();
+    expect(screen.getAllByRole("slider", { name: "Resize column" })).toHaveLength(1);
+
+    unmount();
+    render(FileTable, { props: { rows, showPath: true, dirs, onRemove: vi.fn() } });
+
+    expect(screen.getByText("Path")).not.toBeNull();
+    expect(screen.getByText("/tmp")).not.toBeNull();
+    expect(screen.getAllByRole("slider", { name: "Resize column" })).toHaveLength(2);
+  });
+
+  it("方向键调整列宽并落盘", async () => {
+    const user = userEvent.setup();
+    const rows: PreviewRow[] = [{ id: "1", original: "a.txt", preview: "b.txt", conflicts: [] }];
+    render(FileTable, {
+      props: { rows, showPath: false, dirs: new Map(), onRemove: vi.fn() },
+    });
+
+    const divider = screen.getByRole("slider", { name: "Resize column" });
+    divider.focus();
+    await user.keyboard("{ArrowRight}");
+
+    const stored = JSON.parse(localStorage.getItem("app.file-list-widths") ?? "{}") as Record<
+      string,
+      number
+    >;
+    expect(stored.name).toBe(34);
+    expect(stored.preview).toBe(43);
+  });
+
   it("移除按钮回传标识", async () => {
     const user = userEvent.setup();
     const onRemove = vi.fn();
     const rows: PreviewRow[] = [{ id: "1", original: "a.jpg", preview: "a.jpg", conflicts: [] }];
-    render(FileTable, { props: { rows, onRemove } });
+    render(FileTable, { props: { rows, showPath: false, dirs: new Map(), onRemove } });
 
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(onRemove).toHaveBeenCalledWith("1");
@@ -56,7 +95,7 @@ describe("文件表", () => {
       { id: "2", original: "same.txt", preview: "same.txt", conflicts: [] },
       { id: "3", original: "c.txt", preview: "c.txt", conflicts: ["duplicate"] },
     ];
-    render(FileTable, { props: { rows, onRemove: vi.fn() } });
+    render(FileTable, { props: { rows, showPath: false, dirs: new Map(), onRemove: vi.fn() } });
 
     // 变化：正常色（无淡色无危险色）
     const changed = screen.getByText("b.txt");

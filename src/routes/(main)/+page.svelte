@@ -13,12 +13,14 @@
     ResizablePane,
     ResizablePaneGroup,
   } from "#components/shadcn-svelte/resizable";
+  import { Switch } from "#components/shadcn-svelte/switch";
   import ConfirmDialog from "#components/common/confirm-dialog.svelte";
   import commands from "#libs/commands";
   import { reportCommandFailure } from "#libs/commands/cores";
   import { m } from "#libs/i18n/paraglide/messages";
   import { toast } from "#libs/utils/toast";
   import { pickFiles } from "#libs/rename/file-picker";
+  import { SHOW_PATH_STORAGE_KEY } from "#libs/rename/columns";
   import { splitPath } from "#libs/rename/preview";
   import { createPreviewClient } from "#libs/rename/preview-client";
   import { createRule } from "#libs/rename/rules";
@@ -42,9 +44,21 @@
     setItem: (name, value) => localStorage.setItem(`app.${name}`, value),
   };
 
+  /** 读路径列显隐偏好 */
+  function loadShowPath(): boolean {
+    try {
+      return localStorage.getItem(SHOW_PATH_STORAGE_KEY) === "true";
+    } catch {
+      return false;
+    }
+  }
+
   let files = $state<FileItem[]>([]);
   let rules = $state<RenameRule[]>([]);
   let isDragging = $state(false);
+
+  /** 是否显示路径列：存量偏好，坏值回落隐藏 */
+  let showPath = $state(loadShowPath());
 
   /** 后端权威预览报告；空时回落原名展示 */
   let report = $state<PreviewReport | null>(null);
@@ -105,6 +119,9 @@
     },
   });
 
+  /** 文件标识到目录的映射：路径列展示用 */
+  const dirs = $derived(new Map(files.map((file) => [file.id, file.dir] as const)));
+
   /** 文件或规则变化即刷新预览；空列表直接清空 */
   $effect(() => {
     if (files.length === 0) {
@@ -114,6 +131,15 @@
     }
     previewPending = true;
     previewClient.request(files, rules);
+  });
+
+  /** 路径列显隐落盘 */
+  $effect(() => {
+    try {
+      localStorage.setItem(SHOW_PATH_STORAGE_KEY, String(showPath));
+    } catch {
+      // 存储不可用时保持内存态，不阻断交互
+    }
   });
 
   /** 拖放路径去重并入列表 */
@@ -306,6 +332,19 @@
           <h2 class="flex min-w-0 items-center gap-2 text-sm font-medium">
             <span class="truncate">{m.rename_file_list()}</span>
             <Badge variant="secondary">{files.length}</Badge>
+            <Switch
+              checked={showPath}
+              onCheckedChange={(value) => (showPath = value)}
+              aria-label={m.rename_show_path()}
+              title={m.rename_show_path()}
+            />
+            <button
+              type="button"
+              class="cursor-pointer text-xs font-normal text-muted-foreground outline-none hover:text-foreground focus-visible:underline"
+              onclick={() => (showPath = !showPath)}
+            >
+              {m.rename_show_path()}
+            </button>
           </h2>
           <div class="flex shrink-0 items-center gap-2">
             <Button variant="outline" size="sm" onclick={selectFiles}>
@@ -324,7 +363,7 @@
             </Button>
           </div>
         </div>
-        <FileTable {rows} onRemove={removeFile} />
+        <FileTable {rows} {showPath} {dirs} onRemove={removeFile} />
         {#if applyNotice !== null}
           <div
             class="flex shrink-0 items-start justify-between gap-2 border-t border-destructive/30 bg-destructive/10 px-4 py-1.5 text-xs"
@@ -347,7 +386,7 @@
             </Button>
           </div>
         {/if}
-        <div class="shrink-0 border-t px-4 py-1.5 text-xs text-muted-foreground">
+        <div class="flex shrink-0 justify-end border-t px-4 py-1.5 text-xs text-muted-foreground">
           <span>
             {m.rename_status_summary({
               files: files.length,

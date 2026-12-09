@@ -127,6 +127,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   // bits-ui 弹窗打开时给 body 加滚动锁定样式，卸载后手动清理，避免泄漏拦截后续点击。
   document.body.removeAttribute("style");
 });
@@ -326,5 +327,30 @@ describe("首页工作台", () => {
     });
     // 文件名保持原样
     expect(screen.getByText("a.txt")).not.toBeNull();
+  });
+
+  it("路径开关切换列显隐并持久化", async () => {
+    const user = userEvent.setup();
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+    dropHandler()({ payload: { type: "drop", paths: ["/tmp/a.txt"] } });
+    await screen.findByText("1 files · 0 rules · 0 conflicts");
+
+    expect(screen.queryByText("/tmp")).toBeNull();
+    await user.click(screen.getByRole("switch", { name: "Show path" }));
+    expect(await screen.findByText("/tmp")).not.toBeNull();
+    expect(localStorage.getItem("app.file-list-show-path")).toBe("true");
+  });
+
+  it("状态栏汇总靠右对齐", async () => {
+    render(Page);
+    await vi.waitFor(() => {
+      expect(onDragDropEventMock).toHaveBeenCalled();
+    });
+
+    const summary = screen.getByText("0 files · 0 rules · 0 conflicts");
+    expect(summary.closest("div")?.className).toContain("justify-end");
   });
 });

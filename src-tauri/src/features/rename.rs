@@ -281,20 +281,24 @@ fn apply_replace(
     regex.replace_all(stem, replace_with).to_string()
 }
 
-/// 汇总预览名冲突：重名、空名、非法字符、仅大小写不同
-fn collect_conflicts(previews: &[String]) -> Vec<Vec<NameConflict>> {
-    let mut exact_counts: HashMap<&str, usize> = HashMap::new();
-    let mut folded_groups: HashMap<String, HashSet<&str>> = HashMap::new();
-    for preview in previews {
-        *exact_counts.entry(preview.as_str()).or_default() += 1;
+/// 汇总预览名冲突：同目录下重名、空名、非法字符、仅大小写不同；
+/// 不同目录同名不算冲突（写盘路径不同）。
+fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameConflict>> {
+    let mut exact_counts: HashMap<(&str, &str), usize> = HashMap::new();
+    let mut folded_groups: HashMap<(&str, String), HashSet<&str>> = HashMap::new();
+    for (file, preview) in files.iter().zip(previews.iter()) {
+        *exact_counts
+            .entry((file.dir.as_str(), preview.as_str()))
+            .or_default() += 1;
         folded_groups
-            .entry(preview.to_lowercase())
+            .entry((file.dir.as_str(), preview.to_lowercase()))
             .or_default()
             .insert(preview.as_str());
     }
     previews
         .iter()
-        .map(|preview| {
+        .zip(files.iter())
+        .map(|(preview, file)| {
             let mut conflicts = Vec::new();
             if preview.is_empty() {
                 conflicts.push(NameConflict::Empty);
@@ -302,10 +306,15 @@ fn collect_conflicts(previews: &[String]) -> Vec<Vec<NameConflict>> {
             if has_illegal_chars(preview) {
                 conflicts.push(NameConflict::IllegalChars);
             }
-            if exact_counts.get(preview.as_str()).copied().unwrap_or(0) > 1 {
+            if exact_counts
+                .get(&(file.dir.as_str(), preview.as_str()))
+                .copied()
+                .unwrap_or(0)
+                > 1
+            {
                 conflicts.push(NameConflict::Duplicate);
             } else if folded_groups
-                .get(&preview.to_lowercase())
+                .get(&(file.dir.as_str(), preview.to_lowercase()))
                 .is_some_and(|group| group.len() > 1)
             {
                 conflicts.push(NameConflict::CaseOnly);
@@ -351,7 +360,7 @@ pub fn preview_names(files: &[FileItem], rules: &[RenameRule]) -> PreviewReport 
         stems.push(next.clone());
         previews.push(format!("{next}{ext}"));
     }
-    let conflict_lists = collect_conflicts(&previews);
+    let conflict_lists = collect_conflicts(files, &previews);
     let rows = files
         .iter()
         .zip(stems.iter().zip(previews).zip(conflict_lists))
@@ -442,8 +451,8 @@ fn check_rule_usability(report: &PreviewReport, rules: &[RenameRule]) -> Option<
     }
 }
 
-/// 预览名维度的预检（空名 / 非法字符 / 重名，同组全部标出，前端好定位）
-fn check_preview_names(changed_rows: &[&PreviewRow]) -> Option<AbortReason> {
+/// 预览名维度的预检（空名 / 非法字符 / 同目录重名，同组全部标出，前端好定位）
+fn check_preview_names(changed_rows: &[&PreviewRow], files: &[FileItem]) -> Option<AbortReason> {
     let empty: Vec<String> = changed_rows
         .iter()
         .filter(|row| {
@@ -463,10 +472,15 @@ fn check_preview_names(changed_rows: &[&PreviewRow]) -> Option<AbortReason> {
     if !illegal.is_empty() {
         return Some(AbortReason::IllegalChars { ids: illegal });
     }
-    let mut groups: HashMap<&str, Vec<String>> = HashMap::new();
+    let dir_of: HashMap<&str, &str> = files
+        .iter()
+        .map(|file| (file.id.as_str(), file.dir.as_str()))
+        .collect();
+    let mut groups: HashMap<(&str, &str), Vec<String>> = HashMap::new();
     for row in changed_rows {
+        let dir = dir_of.get(row.id.as_str()).copied().unwrap_or("");
         groups
-            .entry(row.preview.as_str())
+            .entry((dir, row.preview.as_str()))
             .or_default()
             .push(row.id.clone());
     }
@@ -538,7 +552,7 @@ pub fn apply_rename(
         .iter()
         .filter(|row| plan.changed_ids.contains(&row.id.as_str()))
         .collect();
-    if let Some(reason) = check_preview_names(&changed_rows) {
+    if let Some(reason) = check_preview_names(&changed_rows, files) {
         return ApplyReport::aborted(reason);
     }
     if let Some(reason) = check_fs_targets(&plan) {
@@ -599,9 +613,14 @@ mod tests {
 
     /// 文件构造：测试内直拼
     fn file(id: &str, name: &str) -> FileItem {
+        file_in(id, "", name)
+    }
+
+    /// 文件构造：指定目录
+    fn file_in(id: &str, dir: &str, name: &str) -> FileItem {
         FileItem {
             id: id.to_owned(),
-            dir: String::new(),
+            dir: dir.to_owned(),
             name: name.to_owned(),
         }
     }
@@ -720,6 +739,17 @@ mod tests {
 
         let rows = preview_names(&[file("1", "a.jpg")], &[plain("i", "a", "x/y", false)]);
         assert!(rows.rows[0].conflicts.contains(&NameConflict::IllegalChars));
+    }
+
+    #[test]
+    fn different_directories_with_same_name_are_not_duplicates() {
+        let files = vec![
+            file_in("1", "/tmp/one", "a.jpg"),
+            file_in("2", "/tmp/two", "a.jpg"),
+        ];
+        let rows = preview_names(&files, &[]);
+        assert_eq!(rows.rows[0].conflicts, []);
+        assert_eq!(rows.rows[1].conflicts, []);
     }
 
     #[test]
@@ -850,6 +880,36 @@ mod tests {
             report.abort,
             Some(AbortReason::CrossCollision { .. })
         ));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn apply_allows_same_target_name_in_different_directories() {
+        let dir = sandbox(&[]);
+        let sub1 = dir.join("one");
+        let sub2 = dir.join("two");
+        std::fs::create_dir_all(&sub1).unwrap();
+        std::fs::create_dir_all(&sub2).unwrap();
+        std::fs::write(sub1.join("a.txt"), "data").unwrap();
+        std::fs::write(sub2.join("a.txt"), "data").unwrap();
+        let files = vec![
+            sandbox_file(&sub1, "1", "a.txt"),
+            sandbox_file(&sub2, "2", "a.txt"),
+        ];
+        let rules = vec![plain("r", "a", "x", false)];
+        let expected: Vec<ExpectedName> = preview_names(&files, &rules)
+            .rows
+            .iter()
+            .map(|row| ExpectedName {
+                id: row.id.clone(),
+                preview: row.preview.clone(),
+            })
+            .collect();
+        let report = apply_rename(&files, &rules, &expected);
+        assert!(report.executed);
+        assert!(report.abort.is_none());
+        assert!(sub1.join("x.txt").exists());
+        assert!(sub2.join("x.txt").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
