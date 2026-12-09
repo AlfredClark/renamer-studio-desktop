@@ -14,6 +14,10 @@ export const commands = {
 	 *  界面语言亦经此切换——运行时 `rust_i18n` 由 `config::apply_runtime_effects` 统一同步。
 	 */
 	updateConfig: (patch: ConfigPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Config_Serialize>("update_config", { patch }, options),
+	/**  计算预览：规则按序作用于主名，扩展名保持不变；非法正则的规则整条跳过 */
+	previewNames: (files: FileItem[], rules: RenameRule[], options?: InvokeOptions) => __TAURI_INVOKE<PreviewReport>("preview_names", { files, rules }, options),
+	/**  应用重命名：权威复算 → 期望比对 → 预检 → 逐项改名，任一步中止即零写盘 */
+	applyRename: (files: FileItem[], rules: RenameRule[], expected: ExpectedName[], options?: InvokeOptions) => __TAURI_INVOKE<ApplyReport_Serialize>("apply_rename", { files, rules, expected }, options),
 	/**  采集运行平台信息；单项缺失时回落 `"unknown"`，绝不抛错 */
 	getSystemInfo: (options?: InvokeOptions) => __TAURI_INVOKE<SystemInfo>("get_system_info", undefined, options),
 	/**  真退出应用进程；调用后进程结束，结果体永不可达（按 `CommandResult<()>` 保持命令类型统一） */
@@ -39,6 +43,64 @@ export const commands = {
 };
 
 /* Types */
+/**  预检中止原因：任一出现整单拒绝，零写盘 */
+export type AbortReason = 
+/**  复算结果与前端期望不一致（规则在预览飞行中被改） */
+{ reason: "preview-mismatch"; 
+/**  首个不一致的文件标识 */
+firstId: string } | 
+/**  有启用的规则非法 */
+{ reason: "invalid-rule"; 
+/**  非法规则标识 */
+ids: string[] } | 
+/**  替换串含不支持的替换符 */
+{ reason: "unsupported-replacement"; 
+/**  相关规则标识 */
+ids: string[] } | 
+/**  预览出空文件名 */
+{ reason: "empty-name"; 
+/**  相关文件标识 */
+ids: string[] } | 
+/**  预览含非法字符 */
+{ reason: "illegal-chars"; 
+/**  相关文件标识 */
+ids: string[] } | 
+/**  多文件映射到同一目标名 */
+{ reason: "duplicate"; 
+/**  相关文件标识 */
+ids: string[] } | 
+/**  目标撞到同批另一源文件 */
+{ reason: "cross-collision"; 
+/**  相关文件标识 */
+ids: string[] } | 
+/**  目标已被盘上未列入文件占用 */
+{ reason: "target-exists"; 
+/**  相关文件标识 */
+ids: string[] };
+
+/**  应用报告：预检中止或逐项执行结果 */
+export type ApplyReport = ApplyReport_Serialize | ApplyReport_Deserialize;
+
+/**  应用报告：预检中止或逐项执行结果 */
+export type ApplyReport_Deserialize = {
+	/**  是否进入写盘（预检中止时为假） */
+	executed: boolean,
+	/**  预检中止原因 */
+	abort?: AbortReason | null,
+	/**  逐项执行结果（中止时为空） */
+	results: FileApplyResult_Deserialize[],
+};
+
+/**  应用报告：预检中止或逐项执行结果 */
+export type ApplyReport_Serialize = {
+	/**  是否进入写盘（预检中止时为假） */
+	executed: boolean,
+	/**  预检中止原因 */
+	abort: AbortReason | null,
+	/**  逐项执行结果（中止时为空） */
+	results: FileApplyResult_Serialize[],
+};
+
 /**  关闭窗口行为：落盘值为 `snake_case` 字符串，未知一律回落弹窗提示 */
 export type CloseBehavior = "prompt" | "exit" | "minimize_to_tray";
 
@@ -178,8 +240,124 @@ export type Config_Serialize = {
 	shortcut_show: string,
 };
 
+/**  期望名：应用时前端送回上次展示的预览，后端复算比对，防 stale 下发 */
+export type ExpectedName = {
+	/**  对应文件标识 */
+	id: string,
+	/**  前端上次展示的预览名 */
+	preview: string,
+};
+
+/**  单文件执行结果 */
+export type FileApplyResult = FileApplyResult_Serialize | FileApplyResult_Deserialize;
+
+/**  单文件执行结果 */
+export type FileApplyResult_Deserialize = {
+	/**  对应文件标识 */
+	id: string,
+	/**  单文件结局 */
+	outcome: FileOutcome,
+	/**  失败时的技术细节（日志用，前端展示通用文案） */
+	detail?: string | null,
+};
+
+/**  单文件执行结果 */
+export type FileApplyResult_Serialize = {
+	/**  对应文件标识 */
+	id: string,
+	/**  单文件结局 */
+	outcome: FileOutcome,
+	/**  失败时的技术细节（日志用，前端展示通用文案） */
+	detail: string | null,
+};
+
+/**  待重命名文件：目录与文件名分离存放 */
+export type FileItem = {
+	/**  列表唯一标识 */
+	id: string,
+	/**  所在目录 */
+	dir: string,
+	/**  含扩展名的完整文件名 */
+	name: string,
+};
+
+/**  单文件结局 */
+export type FileOutcome = 
+/**  已改名 */
+{ outcome: "renamed" } | 
+/**  新名与原名一致，跳过未动 */
+{ outcome: "unchanged-identical" } | 
+/**  改名失败 */
+{ outcome: "failed" };
+
+/**  查找替换公共参数：作用于主名 */
+export type FindReplaceParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  查找文本或正则 */
+	find: string,
+	/**  替换为 */
+	replaceWith: string,
+	/**  是否区分大小写 */
+	matchCase: boolean,
+};
+
 /**  应用支持的语言 */
 export type Locale = "en" | "zh-CN";
+
+/**  预览冲突类型 */
+export type NameConflict = 
+/**  重名 */
+"duplicate" | 
+/**  空文件名 */
+"empty" | 
+/**  非法字符 */
+"illegal-chars" | 
+/**  仅大小写不同 */
+"case-only";
+
+/**  预览报告：权威引擎一次算出的全部行与逐规则可用性 */
+export type PreviewReport = {
+	/**  预览行 */
+	rows: PreviewRow[],
+	/**  逐规则可用性 */
+	ruleValidity: RuleValidity[],
+};
+
+/**  预览行：原名、预览名与冲突标记 */
+export type PreviewRow = {
+	/**  对应文件标识 */
+	id: string,
+	/**  原文件名 */
+	original: string,
+	/**  应用规则后的文件名 */
+	preview: string,
+	/**  冲突标记 */
+	conflicts: NameConflict[],
+};
+
+/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串 */
+export type RenameRule = 
+/**  常规查找规则 */
+{
+	type: "plain-replace",
+} & FindReplaceParams | 
+/**  正则查找规则 */
+{
+	type: "regex-replace",
+} & FindReplaceParams;
+
+/**  单条规则的可用性：非法正则或含不支持的替换符时应用被阻止 */
+export type RuleValidity = {
+	/**  对应规则标识 */
+	id: string,
+	/**  正则能否编译（常规查找恒为真） */
+	valid: boolean,
+	/**  替换串是否含 JS 专有替换符 */
+	unsupportedReplacement: boolean,
+};
 
 /**  运行平台信息：经 `tauri-plugin-os` 采集，全字段必填，前端逐行展示 */
 export type SystemInfo = {
