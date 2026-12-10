@@ -128,4 +128,41 @@ describe("createRule", () => {
       chinese: false,
     });
   });
+
+  it("简繁转换默认简转繁", () => {
+    expect(createRule("chinese-convert", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "chinese-convert",
+      direction: "to-traditional",
+    });
+  });
+
+  it("大小写转换默认全部小写", () => {
+    expect(createRule("case-convert", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "case-convert",
+      mode: "lower",
+    });
+  });
+
+  it("全角半角转换默认转半角", () => {
+    expect(createRule("width-convert", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "width-convert",
+      mode: "to-half",
+    });
+  });
+
+  it("拼音转换默认全小写空分隔符", () => {
+    expect(createRule("pinyin-convert", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "pinyin-convert",
+      format: "lower",
+      separator: "",
+    });
+  });
 });

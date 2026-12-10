@@ -30,6 +30,14 @@ export function ruleTypeName(type: RenameRuleType): string {
       return m.rename_rule_range_keep();
     case "type-delete":
       return m.rename_rule_type_delete();
+    case "chinese-convert":
+      return m.rename_rule_chinese_convert();
+    case "case-convert":
+      return m.rename_rule_case_convert();
+    case "width-convert":
+      return m.rename_rule_width_convert();
+    case "pinyin-convert":
+      return m.rename_rule_pinyin_convert();
   }
 }
 
@@ -44,5 +52,7 @@ export function operationGroupName(id: OperationGroup["id"]): string {
       return m.rename_group_serial_number();
     case "remove-trim":
       return m.rename_group_remove_trim();
+    case "text-convert":
+      return m.rename_group_text_convert();
   }
 }

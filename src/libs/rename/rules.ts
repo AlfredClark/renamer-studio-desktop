@@ -94,5 +94,21 @@ export function createRule(type: RenameRuleType, id: string): RenameRule {
       };
       return rule;
     }
+    case "chinese-convert": {
+      const rule: RenameRule = { ...base, type, direction: "to-traditional" };
+      return rule;
+    }
+    case "case-convert": {
+      const rule: RenameRule = { ...base, type, mode: "lower" };
+      return rule;
+    }
+    case "width-convert": {
+      const rule: RenameRule = { ...base, type, mode: "to-half" };
+      return rule;
+    }
+    case "pinyin-convert": {
+      const rule: RenameRule = { ...base, type, format: "lower", separator: "" };
+      return rule;
+    }
   }
 }

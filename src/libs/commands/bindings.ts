@@ -121,6 +121,46 @@ export type ApplyReport_Serialize = {
 	results: FileApplyResult_Serialize[],
 };
 
+/**  大小写转换公共参数：作用于主名 */
+export type CaseConvertParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  转换模式 */
+	mode: CaseMode,
+};
+
+/**  大小写转换模式 */
+export type CaseMode = 
+/**  全部大写 */
+"upper" | 
+/**  全部小写 */
+"lower" | 
+/**  大小写反转 */
+"toggle" | 
+/**  首字母大写（其余不动） */
+"capitalize" | 
+/**  词首字母大写（按空白分词，其余不动） */
+"title";
+
+/**  简繁转换公共参数：短语级转换，非中文原样透传 */
+export type ChineseConvertParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  转换方向 */
+	direction: ChineseDirection,
+};
+
+/**  简繁转换方向 */
+export type ChineseDirection = 
+/**  简体转繁体 */
+"to-traditional" | 
+/**  繁体转简体 */
+"to-simplified";
+
 /**  关闭窗口行为：落盘值为 `snake_case` 字符串，未知一律回落弹窗提示 */
 export type CloseBehavior = "prompt" | "exit" | "minimize_to_tray";
 
@@ -408,6 +448,29 @@ export type NameConflict =
 /**  仅大小写不同 */
 "case-only";
 
+/**  拼音格式 */
+export type PinyinFormat = 
+/**  全小写 */
+"lower" | 
+/**  全大写 */
+"upper" | 
+/**  每字首字母大写 */
+"each" | 
+/**  仅整体首字母大写 */
+"first";
+
+/**  中文拼音转换公共参数：无声调全拼，多音字取默认读音，非中文原样透传 */
+export type PinyinParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  拼音格式 */
+	format: PinyinFormat,
+	/**  分隔符：只垫在相邻两字拼音之间，默认为空 */
+	separator: string,
+};
+
 /**  预览报告：权威引擎一次算出的全部行与逐规则可用性 */
 export type PreviewReport = {
 	/**  预览行 */
@@ -440,7 +503,7 @@ export type RangeParams = {
 	end: number,
 };
 
-/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名 */
+/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名，字符转换规范文本形态 */
 export type RenameRule = 
 /**  常规查找规则 */
 {
@@ -489,7 +552,23 @@ export type RenameRule =
 /**  类型删除规则：删除勾选的字符类别，全假时原样返回 */
 {
 	type: "type-delete",
-} & TypeDeleteParams;
+} & TypeDeleteParams | 
+/**  简繁转换规则：短语级转换 */
+{
+	type: "chinese-convert",
+} & ChineseConvertParams | 
+/**  大小写转换规则：英文字母大小写转换 */
+{
+	type: "case-convert",
+} & CaseConvertParams | 
+/**  全角半角转换规则：标点符号全角半角转换 */
+{
+	type: "width-convert",
+} & WidthConvertParams | 
+/**  中文拼音转换规则：中文转无声调全拼 */
+{
+	type: "pinyin-convert",
+} & PinyinParams;
 
 /**  单条规则的可用性：非法正则或含不支持的替换符时应用被阻止 */
 export type RuleValidity = {
@@ -614,3 +693,20 @@ export type UpdateInfo_Serialize = {
 	/**  发布说明（`latest.json` 的 `body`，可能缺失） */
 	body: string | null,
 };
+
+/**  全角半角转换公共参数：可打印 ASCII 与 U+FF01–U+FF5E 互转，空格与 U+3000 互转 */
+export type WidthConvertParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  转换方向 */
+	mode: WidthMode,
+};
+
+/**  全角半角转换方向 */
+export type WidthMode = 
+/**  转半角 */
+"to-half" | 
+/**  转全角 */
+"to-full";

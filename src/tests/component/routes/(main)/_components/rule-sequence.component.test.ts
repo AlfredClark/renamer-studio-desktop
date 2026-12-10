@@ -471,6 +471,138 @@ describe("规则序列", () => {
     expect(onUpdate).toHaveBeenCalledWith({ ...typeRule, digits: true });
   });
 
+  it("悬停字符转换分组，四个操作分别回传类型", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd,
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Text conversion")).closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Simplified-Traditional conversion"));
+    expect(onAdd).toHaveBeenCalledWith("chinese-convert");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup = (await screen.findByText("Text conversion")).closest("button");
+    await user.hover(regroup as HTMLButtonElement);
+    await user.click(await screen.findByText("Case conversion"));
+    expect(onAdd).toHaveBeenCalledWith("case-convert");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup2 = (await screen.findByText("Text conversion")).closest("button");
+    await user.hover(regroup2 as HTMLButtonElement);
+    await user.click(await screen.findByText("Full-half width conversion"));
+    expect(onAdd).toHaveBeenCalledWith("width-convert");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup3 = (await screen.findByText("Text conversion")).closest("button");
+    await user.hover(regroup3 as HTMLButtonElement);
+    await user.click(await screen.findByText("Chinese to pinyin"));
+    expect(onAdd).toHaveBeenCalledWith("pinyin-convert");
+  });
+
+  it("简繁转换表单切换方向", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const convertRule: RenameRule = {
+      id: "c1",
+      enabled: true,
+      type: "chinese-convert",
+      direction: "to-traditional",
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [convertRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Direction")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Traditional to Simplified" }));
+    expect(onUpdate).toHaveBeenCalledWith({ ...convertRule, direction: "to-simplified" });
+  });
+
+  it("大小写转换表单渲染模式下拉", () => {
+    const caseRule: RenameRule = {
+      id: "c2",
+      enabled: true,
+      type: "case-convert",
+      mode: "lower",
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [caseRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Mode")).not.toBeNull();
+    // 触发器占满宽度并显示完整文案，而非原始值
+    const trigger = screen.getByRole("combobox", { name: "Mode" });
+    expect(trigger.className).toContain("w-full");
+    expect(trigger.textContent).toContain("Lowercase");
+  });
+
+  it("拼音转换表单回传分隔符", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const pinyinRule: RenameRule = {
+      id: "c3",
+      enabled: true,
+      type: "pinyin-convert",
+      format: "lower",
+      separator: "",
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [pinyinRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Format")).not.toBeNull();
+    // 触发器占满宽度并显示完整文案，而非原始值
+    const formatTrigger = screen.getByRole("combobox", { name: "Format" });
+    expect(formatTrigger.className).toContain("w-full");
+    expect(formatTrigger.textContent).toContain("All lowercase");
+    await user.type(screen.getByLabelText("Separator"), "-");
+    expect(onUpdate).toHaveBeenCalledWith({ ...pinyinRule, separator: "-" });
+  });
+
   it("开关切换回传整条规则", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();

@@ -200,6 +200,59 @@ function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
               })
               .join("");
           }
+          case "chinese-convert": {
+            // 测试桩不内嵌 OpenCC 词库，原样透传；精确语义由 cargo test 覆盖
+            return current;
+          }
+          case "case-convert": {
+            if (rule.mode === "upper") return current.toUpperCase();
+            if (rule.mode === "lower") return current.toLowerCase();
+            if (rule.mode === "toggle") {
+              return [...current]
+                .map((value) => {
+                  if (value >= "a" && value <= "z") return value.toUpperCase();
+                  if (value >= "A" && value <= "Z") return value.toLowerCase();
+                  return value;
+                })
+                .join("");
+            }
+            if (rule.mode === "capitalize") {
+              return current.length === 0 ? current : current[0].toUpperCase() + current.slice(1);
+            }
+            let out = "";
+            let wordStart = true;
+            for (const value of current) {
+              if (/\s/.test(value)) {
+                out += value;
+                wordStart = true;
+              } else if (wordStart) {
+                out += value.toUpperCase();
+                wordStart = false;
+              } else {
+                out += value;
+              }
+            }
+            return out;
+          }
+          case "width-convert": {
+            // 全角与半角测试桩只覆盖 ASCII 可打印区 + 空格；精确语义由 cargo test 覆盖
+            const convert = (value: string): string => {
+              const code = value.codePointAt(0) ?? 0;
+              if (rule.mode === "to-half") {
+                if (value === "　") return " ";
+                if (code >= 0xff01 && code <= 0xff5e) return String.fromCodePoint(code - 0xfee0);
+              } else {
+                if (value === " ") return "　";
+                if (code >= 0x21 && code <= 0x7e) return String.fromCodePoint(code + 0xfee0);
+              }
+              return value;
+            };
+            return [...current].map(convert).join("");
+          }
+          case "pinyin-convert": {
+            // 测试桩不内嵌拼音字表，原样透传；精确语义由 cargo test 覆盖
+            return current;
+          }
         }
       }, stem);
     return { id: file.id, original: file.name, preview: next + ext, conflicts: [] };

@@ -9,8 +9,11 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use anyhow::Context;
+use ferrous_opencc::{OpenCC, config::BuiltinConfig};
+use pinyin::ToPinyin;
 use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -180,7 +183,107 @@ pub struct TypeDeleteParams {
     pub chinese: bool,
 }
 
-/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名
+/// 简繁转换方向
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChineseDirection {
+    /// 简体转繁体
+    ToTraditional,
+    /// 繁体转简体
+    ToSimplified,
+}
+
+/// 简繁转换公共参数：短语级转换，非中文原样透传
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ChineseConvertParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 转换方向
+    pub direction: ChineseDirection,
+}
+
+/// 大小写转换模式
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum CaseMode {
+    /// 全部大写
+    Upper,
+    /// 全部小写
+    Lower,
+    /// 大小写反转
+    Toggle,
+    /// 首字母大写（其余不动）
+    Capitalize,
+    /// 词首字母大写（按空白分词，其余不动）
+    Title,
+}
+
+/// 大小写转换公共参数：作用于主名
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CaseConvertParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 转换模式
+    pub mode: CaseMode,
+}
+
+/// 全角半角转换方向
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum WidthMode {
+    /// 转半角
+    ToHalf,
+    /// 转全角
+    ToFull,
+}
+
+/// 全角半角转换公共参数：可打印 ASCII 与 U+FF01–U+FF5E 互转，空格与 U+3000 互转
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WidthConvertParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 转换方向
+    pub mode: WidthMode,
+}
+
+/// 拼音格式
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum PinyinFormat {
+    /// 全小写
+    Lower,
+    /// 全大写
+    Upper,
+    /// 每字首字母大写
+    Each,
+    /// 仅整体首字母大写
+    First,
+}
+
+/// 中文拼音转换公共参数：无声调全拼，多音字取默认读音，非中文原样透传
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PinyinParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 拼音格式
+    pub format: PinyinFormat,
+    /// 分隔符：只垫在相邻两字拼音之间，默认为空
+    pub separator: String,
+}
+
+/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名，字符转换规范文本形态
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum RenameRule {
@@ -208,6 +311,14 @@ pub enum RenameRule {
     RangeKeep(RangeParams),
     /// 类型删除规则：删除勾选的字符类别，全假时原样返回
     TypeDelete(TypeDeleteParams),
+    /// 简繁转换规则：短语级转换
+    ChineseConvert(ChineseConvertParams),
+    /// 大小写转换规则：英文字母大小写转换
+    CaseConvert(CaseConvertParams),
+    /// 全角半角转换规则：标点符号全角半角转换
+    WidthConvert(WidthConvertParams),
+    /// 中文拼音转换规则：中文转无声调全拼
+    PinyinConvert(PinyinParams),
 }
 
 /// 规则公共字段访问：各参数结构体的 `id` / `enabled` 统一入口，新增规则类型时实现本特征即可
@@ -308,6 +419,46 @@ impl RuleParams for TypeDeleteParams {
     }
 }
 
+impl RuleParams for ChineseConvertParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for CaseConvertParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for WidthConvertParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for PinyinParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
 /// 规则行为：公共字段经 [`RuleParams`] 访问，语义按变体分支
 impl RenameRule {
     /// 公共参数访问
@@ -322,6 +473,10 @@ impl RenameRule {
             Self::FindDelete(params) => params,
             Self::RangeDelete(params) | Self::RangeKeep(params) => params,
             Self::TypeDelete(params) => params,
+            Self::ChineseConvert(params) => params,
+            Self::CaseConvert(params) => params,
+            Self::WidthConvert(params) => params,
+            Self::PinyinConvert(params) => params,
         }
     }
 
@@ -365,6 +520,12 @@ impl RenameRule {
             Self::RangeDelete(params) => apply_range_delete(stem, params.start, params.end),
             Self::RangeKeep(params) => apply_range_keep(stem, params.start, params.end),
             Self::TypeDelete(params) => apply_type_delete(stem, params),
+            Self::ChineseConvert(params) => apply_chinese_convert(stem, params.direction),
+            Self::CaseConvert(params) => apply_case_convert(stem, params.mode),
+            Self::WidthConvert(params) => apply_width_convert(stem, params.mode),
+            Self::PinyinConvert(params) => {
+                apply_pinyin_convert(stem, params.format, &params.separator)
+            }
         }
     }
 }
@@ -865,6 +1026,139 @@ fn apply_type_delete(stem: &str, params: &TypeDeleteParams) -> String {
         .collect()
 }
 
+/// 简繁转换器缓存：词库加载只跑一次，创建失败时回落原样返回
+static S2T_CONVERTER: OnceLock<Option<OpenCC>> = OnceLock::new();
+static T2S_CONVERTER: OnceLock<Option<OpenCC>> = OnceLock::new();
+
+/// 简繁转换：短语级转换，非中文原样透传
+fn apply_chinese_convert(stem: &str, direction: ChineseDirection) -> String {
+    let (slot, config) = match direction {
+        ChineseDirection::ToTraditional => (&S2T_CONVERTER, BuiltinConfig::S2t),
+        ChineseDirection::ToSimplified => (&T2S_CONVERTER, BuiltinConfig::T2s),
+    };
+    slot.get_or_init(|| OpenCC::from_config(config).ok())
+        .as_ref()
+        .map_or_else(|| stem.to_owned(), |converter| converter.convert(stem))
+}
+
+/// 首字符大写：首字符转大写，其余原样保留
+fn capitalize_first(value: &str) -> String {
+    let mut chars = value.chars();
+    let Some(first) = chars.next() else {
+        return String::new();
+    };
+    first.to_uppercase().collect::<String>() + chars.as_str()
+}
+
+/// 大小写转换：首字母与词首字母模式只动目标字母，其余保留原样
+fn apply_case_convert(stem: &str, mode: CaseMode) -> String {
+    match mode {
+        CaseMode::Upper => stem.to_uppercase(),
+        CaseMode::Lower => stem.to_lowercase(),
+        CaseMode::Toggle => {
+            let mut out = String::with_capacity(stem.len());
+            for value in stem.chars() {
+                if value.is_lowercase() {
+                    out.extend(value.to_uppercase());
+                } else if value.is_uppercase() {
+                    out.extend(value.to_lowercase());
+                } else {
+                    out.push(value);
+                }
+            }
+            out
+        }
+        CaseMode::Capitalize => capitalize_first(stem),
+        CaseMode::Title => {
+            let mut out = String::with_capacity(stem.len());
+            let mut word_start = true;
+            for value in stem.chars() {
+                if value.is_whitespace() {
+                    out.push(value);
+                    word_start = true;
+                } else if word_start {
+                    out.extend(value.to_uppercase());
+                    word_start = false;
+                } else {
+                    out.push(value);
+                }
+            }
+            out
+        }
+    }
+}
+
+/// 转半角：全角可打印区与 U+3000 映射回半角，其余透传
+const fn to_half_width(value: char) -> char {
+    if value == '\u{3000}' {
+        return ' ';
+    }
+    if !matches!(value, '\u{FF01}'..='\u{FF5E}') {
+        return value;
+    }
+    match char::from_u32(value as u32 - 0xFEE0) {
+        Some(half) => half,
+        None => value,
+    }
+}
+
+/// 转全角：半角可打印区与空格映射为全角，其余透传
+const fn to_full_width(value: char) -> char {
+    if value == ' ' {
+        return '\u{3000}';
+    }
+    if !matches!(value, '\u{0021}'..='\u{007E}') {
+        return value;
+    }
+    match char::from_u32(value as u32 + 0xFEE0) {
+        Some(full) => full,
+        None => value,
+    }
+}
+
+/// 全角半角转换：逐字映射，保原序
+fn apply_width_convert(stem: &str, mode: WidthMode) -> String {
+    stem.chars()
+        .map(|value| match mode {
+            WidthMode::ToHalf => to_half_width(value),
+            WidthMode::ToFull => to_full_width(value),
+        })
+        .collect()
+}
+
+/// 单字拼音格式化：整体首字母大写在整串组装后另行处理
+fn format_pinyin_syllable(plain: &str, format: PinyinFormat) -> String {
+    match format {
+        PinyinFormat::Lower | PinyinFormat::First => plain.to_owned(),
+        PinyinFormat::Upper => plain.to_uppercase(),
+        PinyinFormat::Each => capitalize_first(plain),
+    }
+}
+
+/// 中文拼音转换：无声调全拼，多音字取默认读音，非中文原样透传；
+/// 分隔符只垫在相邻两字拼音之间
+fn apply_pinyin_convert(stem: &str, format: PinyinFormat, separator: &str) -> String {
+    let mut out = String::new();
+    let mut prev_was_pinyin = false;
+    for value in stem.chars() {
+        let Some(syllable) = value.to_pinyin() else {
+            out.push(value);
+            prev_was_pinyin = false;
+            continue;
+        };
+        if prev_was_pinyin && !separator.is_empty() {
+            out.push_str(separator);
+        }
+        out.push_str(&format_pinyin_syllable(syllable.plain(), format));
+        prev_was_pinyin = true;
+    }
+    if format == PinyinFormat::First {
+        capitalize_first(&out)
+    } else {
+        out
+    }
+}
+
 /// 汇总预览名冲突：同目录下重名、空名、非法字符、仅大小写不同；
 /// 不同目录同名不算冲突（写盘路径不同）。
 fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameConflict>> {
@@ -909,7 +1203,7 @@ fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameCon
 }
 
 /// 单条规则的可用性：正则非法标 `valid: false`，含 JS 专有替换符标 `unsupported_replacement`；
-/// 普通查找的字面串恒合法，添加前后缀、插入字符、区间与类型删除恒可用
+/// 普通查找的字面串恒合法，添加前后缀、插入字符、区间、类型删除与字符转换恒可用
 pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
     match rule {
         RenameRule::PlainReplace(params) => RuleValidity {
@@ -969,6 +1263,26 @@ pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
             unsupported_replacement: false,
         },
         RenameRule::TypeDelete(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::ChineseConvert(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::CaseConvert(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::WidthConvert(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::PinyinConvert(params) => RuleValidity {
             id: params.id.clone(),
             valid: true,
             unsupported_replacement: false,
@@ -1733,6 +2047,184 @@ mod tests {
             ),
             vec!["a1.jpg".to_owned()]
         );
+    }
+
+    /// 简繁转换规则构造
+    fn chinese(id: &str, direction: ChineseDirection) -> RenameRule {
+        RenameRule::ChineseConvert(ChineseConvertParams {
+            id: id.to_owned(),
+            enabled: true,
+            direction,
+        })
+    }
+
+    /// 大小写转换规则构造
+    fn case(id: &str, mode: CaseMode) -> RenameRule {
+        RenameRule::CaseConvert(CaseConvertParams {
+            id: id.to_owned(),
+            enabled: true,
+            mode,
+        })
+    }
+
+    /// 全角半角转换规则构造
+    fn width(id: &str, mode: WidthMode) -> RenameRule {
+        RenameRule::WidthConvert(WidthConvertParams {
+            id: id.to_owned(),
+            enabled: true,
+            mode,
+        })
+    }
+
+    /// 拼音转换规则构造
+    fn pinyin_convert(id: &str, format: PinyinFormat, separator: &str) -> RenameRule {
+        RenameRule::PinyinConvert(PinyinParams {
+            id: id.to_owned(),
+            enabled: true,
+            format,
+            separator: separator.to_owned(),
+        })
+    }
+
+    #[test]
+    fn chinese_convert_covers_both_directions() {
+        assert_eq!(
+            previews(
+                &[file("1", "开放中文转换.jpg")],
+                &[chinese("r", ChineseDirection::ToTraditional)]
+            ),
+            vec!["開放中文轉換.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(
+                &[file("1", "開放中文轉換.jpg")],
+                &[chinese("r", ChineseDirection::ToSimplified)]
+            ),
+            vec!["开放中文转换.jpg".to_owned()]
+        );
+        // 非中文透传
+        assert_eq!(
+            previews(
+                &[file("1", "abc123.jpg")],
+                &[chinese("r", ChineseDirection::ToTraditional)]
+            ),
+            vec!["abc123.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn case_convert_covers_five_modes() {
+        assert_eq!(
+            previews(&[file("1", "aBc.jpg")], &[case("r", CaseMode::Upper)]),
+            vec!["ABC.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "aBc.jpg")], &[case("r", CaseMode::Lower)]),
+            vec!["abc.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "aBc文件.jpg")], &[case("r", CaseMode::Toggle)]),
+            vec!["AbC文件.jpg".to_owned()]
+        );
+        // 首字母只动首字母
+        assert_eq!(
+            previews(&[file("1", "aBC.jpg")], &[case("r", CaseMode::Capitalize)]),
+            vec!["ABC.jpg".to_owned()]
+        );
+        // 词首字母按空白分词并保留分隔符
+        assert_eq!(
+            previews(
+                &[file("1", "hello  world.jpg")],
+                &[case("r", CaseMode::Title)]
+            ),
+            vec!["Hello  World.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn width_convert_round_trips() {
+        assert_eq!(
+            previews(
+                &[file("1", "ＡＢＣ，．　.jpg")],
+                &[width("r", WidthMode::ToHalf)]
+            ),
+            vec!["ABC,. .jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "ABC,. .jpg")], &[width("r", WidthMode::ToFull)]),
+            vec!["ＡＢＣ，．　.jpg".to_owned()]
+        );
+        // 非映射字符透传
+        assert_eq!(
+            previews(&[file("1", "文件.jpg")], &[width("r", WidthMode::ToHalf)]),
+            vec!["文件.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn pinyin_convert_covers_four_formats() {
+        assert_eq!(
+            previews(
+                &[file("1", "拼音.jpg")],
+                &[pinyin_convert("r", PinyinFormat::Lower, "")]
+            ),
+            vec!["pinyin.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(
+                &[file("1", "拼音.jpg")],
+                &[pinyin_convert("r", PinyinFormat::Upper, "")]
+            ),
+            vec!["PINYIN.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(
+                &[file("1", "拼音.jpg")],
+                &[pinyin_convert("r", PinyinFormat::Each, "")]
+            ),
+            vec!["PinYin.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(
+                &[file("1", "拼音.jpg")],
+                &[pinyin_convert("r", PinyinFormat::First, "")]
+            ),
+            vec!["Pinyin.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn pinyin_convert_joins_adjacent_syllables_only() {
+        // 分隔符只垫在相邻拼音之间，非中文直接贴靠
+        assert_eq!(
+            previews(
+                &[file("1", "文件A1.jpg")],
+                &[pinyin_convert("r", PinyinFormat::Lower, "-")]
+            ),
+            vec!["wen-jianA1.jpg".to_owned()]
+        );
+        // 多音字取默认读音（行默认 xing）
+        assert_eq!(
+            previews(
+                &[file("1", "银行.jpg")],
+                &[pinyin_convert("r", PinyinFormat::Lower, "")]
+            ),
+            vec!["yinxing.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn text_convert_rules_are_always_valid() {
+        let report = preview_names(
+            &[file("1", "a文件.jpg")],
+            &[
+                chinese("r", ChineseDirection::ToTraditional),
+                case("r", CaseMode::Lower),
+                width("r", WidthMode::ToHalf),
+                pinyin_convert("r", PinyinFormat::Lower, "-"),
+            ],
+        );
+        assert!(report.rule_validity.iter().all(|item| item.valid));
     }
 
     #[test]

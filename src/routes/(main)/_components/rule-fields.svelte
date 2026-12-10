@@ -3,6 +3,13 @@
   // 插入为位置 + 文本；可用性由后端预览报告给出，前端不再自行校验。
   import { Button } from "#components/shadcn-svelte/button";
   import { Input } from "#components/shadcn-svelte/input";
+  import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+  } from "#components/shadcn-svelte/select";
   import { Switch } from "#components/shadcn-svelte/switch";
   import { m } from "#libs/i18n/paraglide/messages";
   import type { RenameRule, RuleValidity } from "#libs/rename/types";
@@ -15,6 +22,10 @@
   }
 
   let { rule, validity, onUpdate }: Props = $props();
+
+  /** 下拉选项值白名单：bits-ui 回传 string，按白名单收窄后才提交 */
+  const CASE_MODES = ["upper", "lower", "toggle", "capitalize", "title"] as const;
+  const PINYIN_FORMATS = ["lower", "upper", "each", "first"] as const;
 
   /** 数字输入回落：非法输入保持旧值，小数向下取整 */
   function toNumber(raw: string, fallback: number): number {
@@ -343,5 +354,123 @@
         aria-label={m.rename_type_chinese()}
       />
     </div>
+  </div>
+{:else if rule.type === "chinese-convert"}
+  <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-1 text-xs">
+      {m.rename_chinese_direction()}
+      <div class="flex gap-1">
+        <Button
+          class="flex-1"
+          variant={rule.direction === "to-traditional" ? "default" : "outline"}
+          size="sm"
+          onclick={() => onUpdate({ ...rule, direction: "to-traditional" })}
+        >
+          {m.rename_chinese_s2t()}
+        </Button>
+        <Button
+          class="flex-1"
+          variant={rule.direction === "to-simplified" ? "default" : "outline"}
+          size="sm"
+          onclick={() => onUpdate({ ...rule, direction: "to-simplified" })}
+        >
+          {m.rename_chinese_t2s()}
+        </Button>
+      </div>
+    </div>
+  </div>
+{:else if rule.type === "case-convert"}
+  <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-1 text-xs">
+      {m.rename_case_mode()}
+      <Select
+        type="single"
+        value={rule.mode}
+        items={[
+          { value: "upper", label: m.rename_case_upper() },
+          { value: "lower", label: m.rename_case_lower() },
+          { value: "toggle", label: m.rename_case_toggle() },
+          { value: "capitalize", label: m.rename_case_capitalize() },
+          { value: "title", label: m.rename_case_title() },
+        ]}
+        onValueChange={(mode) => {
+          const next = CASE_MODES.find((option) => option === mode);
+          if (next !== undefined) onUpdate({ ...rule, mode: next });
+        }}
+      >
+        <SelectTrigger class="w-full" aria-label={m.rename_case_mode()}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="upper">{m.rename_case_upper()}</SelectItem>
+          <SelectItem value="lower">{m.rename_case_lower()}</SelectItem>
+          <SelectItem value="toggle">{m.rename_case_toggle()}</SelectItem>
+          <SelectItem value="capitalize">{m.rename_case_capitalize()}</SelectItem>
+          <SelectItem value="title">{m.rename_case_title()}</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+  </div>
+{:else if rule.type === "width-convert"}
+  <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-1 text-xs">
+      {m.rename_width_direction()}
+      <div class="flex gap-1">
+        <Button
+          class="flex-1"
+          variant={rule.mode === "to-half" ? "default" : "outline"}
+          size="sm"
+          onclick={() => onUpdate({ ...rule, mode: "to-half" })}
+        >
+          {m.rename_width_to_half()}
+        </Button>
+        <Button
+          class="flex-1"
+          variant={rule.mode === "to-full" ? "default" : "outline"}
+          size="sm"
+          onclick={() => onUpdate({ ...rule, mode: "to-full" })}
+        >
+          {m.rename_width_to_full()}
+        </Button>
+      </div>
+    </div>
+  </div>
+{:else if rule.type === "pinyin-convert"}
+  <div class="flex flex-col gap-2">
+    <div class="flex flex-col gap-1 text-xs">
+      {m.rename_pinyin_format()}
+      <Select
+        type="single"
+        value={rule.format}
+        items={[
+          { value: "lower", label: m.rename_pinyin_lower() },
+          { value: "upper", label: m.rename_pinyin_upper() },
+          { value: "each", label: m.rename_pinyin_each() },
+          { value: "first", label: m.rename_pinyin_first() },
+        ]}
+        onValueChange={(format) => {
+          const next = PINYIN_FORMATS.find((option) => option === format);
+          if (next !== undefined) onUpdate({ ...rule, format: next });
+        }}
+      >
+        <SelectTrigger class="w-full" aria-label={m.rename_pinyin_format()}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="lower">{m.rename_pinyin_lower()}</SelectItem>
+          <SelectItem value="upper">{m.rename_pinyin_upper()}</SelectItem>
+          <SelectItem value="each">{m.rename_pinyin_each()}</SelectItem>
+          <SelectItem value="first">{m.rename_pinyin_first()}</SelectItem>
+        </SelectContent>
+      </Select>
+    </div>
+    <label class="flex flex-col gap-1 text-xs">
+      {m.rename_pinyin_separator()}
+      <Input
+        value={rule.separator}
+        placeholder={m.rename_pinyin_separator_placeholder()}
+        oninput={(event) => onUpdate({ ...rule, separator: event.currentTarget.value })}
+      />
+    </label>
   </div>
 {/if}

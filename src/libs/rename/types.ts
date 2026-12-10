@@ -6,6 +6,10 @@ export type {
   AbortReason,
   AffixParams,
   ApplyReport,
+  CaseConvertParams,
+  CaseMode,
+  ChineseConvertParams,
+  ChineseDirection,
   ExpectedName,
   FileApplyResult,
   FileItem,
@@ -15,6 +19,8 @@ export type {
   FindReplaceParams,
   InsertParams,
   NameConflict,
+  PinyinFormat,
+  PinyinParams,
   PreviewReport,
   PreviewRow,
   RangeParams,
@@ -25,6 +31,8 @@ export type {
   SerialParams,
   SerialReplaceParams,
   TypeDeleteParams,
+  WidthConvertParams,
+  WidthMode,
 } from "#libs/commands/bindings";
 
 /** 规则类型：决定参数结构与引擎分支 */
