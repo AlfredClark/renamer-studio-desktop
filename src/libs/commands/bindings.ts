@@ -422,6 +422,18 @@ export type FindReplaceParams = {
 	matchCase: boolean,
 };
 
+/**  插入动态值公共参数：模板渲染后按位置拼接 */
+export type InsertDynamicParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  动态模板：`{now}` 等占位符，空时整条跳过 */
+	template: string,
+	/**  插入位置：0 表示开头，-1 表示结尾，超出范围贴靠两端 */
+	position: number,
+};
+
 /**  插入公共参数：作用于主名 */
 export type InsertParams = {
 	/**  规则唯一标识 */
@@ -503,7 +515,7 @@ export type RangeParams = {
 	end: number,
 };
 
-/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名，字符转换规范文本形态 */
+/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名，字符转换规范文本形态，动态模板注入时间与文件属性 */
 export type RenameRule = 
 /**  常规查找规则 */
 {
@@ -568,7 +580,25 @@ export type RenameRule =
 /**  中文拼音转换规则：中文转无声调全拼 */
 {
 	type: "pinyin-convert",
-} & PinyinParams;
+} & PinyinParams | 
+/**  插入动态值规则：模板渲染后按位置拼接 */
+{
+	type: "insert-dynamic",
+} & InsertDynamicParams | 
+/**  替换为动态值规则：整名替换为模板渲染结果 */
+{
+	type: "replace-dynamic",
+} & ReplaceDynamicParams;
+
+/**  替换为动态值公共参数：整名替换为模板渲染结果 */
+export type ReplaceDynamicParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  动态模板：`{now}` 等占位符，空时整条跳过 */
+	template: string,
+};
 
 /**  单条规则的可用性：非法正则或含不支持的替换符时应用被阻止 */
 export type RuleValidity = {

@@ -10,7 +10,13 @@ export interface OperationDef {
 /** 操作分组：一级菜单项 + 悬停展开的二级操作 */
 export interface OperationGroup {
   /** 分组标识，用于展示名映射 */
-  id: "find-replace" | "add-text" | "serial-number" | "remove-trim" | "text-convert";
+  id:
+    | "find-replace"
+    | "add-text"
+    | "serial-number"
+    | "remove-trim"
+    | "text-convert"
+    | "dynamic-value";
   /** 组内操作 */
   operations: OperationDef[];
 }
@@ -46,5 +52,9 @@ export const OPERATION_GROUPS: OperationGroup[] = [
       { type: "width-convert" },
       { type: "pinyin-convert" },
     ],
+  },
+  {
+    id: "dynamic-value",
+    operations: [{ type: "insert-dynamic" }, { type: "replace-dynamic" }],
   },
 ];

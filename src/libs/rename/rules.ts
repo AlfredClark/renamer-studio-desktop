@@ -110,5 +110,18 @@ export function createRule(type: RenameRuleType, id: string): RenameRule {
       const rule: RenameRule = { ...base, type, format: "lower", separator: "" };
       return rule;
     }
+    case "insert-dynamic": {
+      const rule: RenameRule = {
+        ...base,
+        type,
+        template: "{now:%Y%m%d_%H%M%S}",
+        position: -1,
+      };
+      return rule;
+    }
+    case "replace-dynamic": {
+      const rule: RenameRule = { ...base, type, template: "{now:%Y%m%d_%H%M%S}" };
+      return rule;
+    }
   }
 }

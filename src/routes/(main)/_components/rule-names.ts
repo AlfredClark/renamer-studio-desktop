@@ -38,6 +38,10 @@ export function ruleTypeName(type: RenameRuleType): string {
       return m.rename_rule_width_convert();
     case "pinyin-convert":
       return m.rename_rule_pinyin_convert();
+    case "insert-dynamic":
+      return m.rename_rule_insert_dynamic();
+    case "replace-dynamic":
+      return m.rename_rule_replace_dynamic();
   }
 }
 
@@ -54,5 +58,7 @@ export function operationGroupName(id: OperationGroup["id"]): string {
       return m.rename_group_remove_trim();
     case "text-convert":
       return m.rename_group_text_convert();
+    case "dynamic-value":
+      return m.rename_group_dynamic_value();
   }
 }

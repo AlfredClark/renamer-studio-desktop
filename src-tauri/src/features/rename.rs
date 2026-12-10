@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use anyhow::Context;
+use chrono::{DateTime, Local};
 use ferrous_opencc::{OpenCC, config::BuiltinConfig};
 use pinyin::ToPinyin;
 use regex::RegexBuilder;
@@ -283,7 +284,33 @@ pub struct PinyinParams {
     pub separator: String,
 }
 
-/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名，字符转换规范文本形态
+/// 插入动态值公共参数：模板渲染后按位置拼接
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct InsertDynamicParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 动态模板：`{now}` 等占位符，空时整条跳过
+    pub template: String,
+    /// 插入位置：0 表示开头，-1 表示结尾，超出范围贴靠两端
+    pub position: i32,
+}
+
+/// 替换为动态值公共参数：整名替换为模板渲染结果
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReplaceDynamicParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 动态模板：`{now}` 等占位符，空时整条跳过
+    pub template: String,
+}
+
+/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名，字符转换规范文本形态，动态模板注入时间与文件属性
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum RenameRule {
@@ -319,6 +346,10 @@ pub enum RenameRule {
     WidthConvert(WidthConvertParams),
     /// 中文拼音转换规则：中文转无声调全拼
     PinyinConvert(PinyinParams),
+    /// 插入动态值规则：模板渲染后按位置拼接
+    InsertDynamic(InsertDynamicParams),
+    /// 替换为动态值规则：整名替换为模板渲染结果
+    ReplaceDynamic(ReplaceDynamicParams),
 }
 
 /// 规则公共字段访问：各参数结构体的 `id` / `enabled` 统一入口，新增规则类型时实现本特征即可
@@ -459,6 +490,40 @@ impl RuleParams for PinyinParams {
     }
 }
 
+impl RuleParams for InsertDynamicParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for ReplaceDynamicParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+/// 单条规则应用上下文：序号取值与动态模板渲染共用
+struct RuleApplyContext<'a> {
+    /// 文件在列表中的位置
+    index: usize,
+    /// 本次预览统一的当前时间（本地时区，同批文件保持一致）
+    now: &'a DateTime<Local>,
+    /// 文件系统快照：动态规则启用时采集，缺席即视作元数据缺失
+    fs: Option<FsMeta>,
+    /// 不含点的扩展名
+    ext: &'a str,
+    /// 直接父目录名
+    parent: &'a str,
+}
+
 /// 规则行为：公共字段经 [`RuleParams`] 访问，语义按变体分支
 impl RenameRule {
     /// 公共参数访问
@@ -477,11 +542,13 @@ impl RenameRule {
             Self::CaseConvert(params) => params,
             Self::WidthConvert(params) => params,
             Self::PinyinConvert(params) => params,
+            Self::InsertDynamic(params) => params,
+            Self::ReplaceDynamic(params) => params,
         }
     }
 
     /// 应用单条规则：空文本或非法正则时原样返回；序号按文件在列表中的位置取值
-    fn apply(&self, stem: &str, index: usize) -> String {
+    fn apply(&self, stem: &str, context: &RuleApplyContext) -> String {
         match self {
             Self::PlainReplace(params) => apply_replace(
                 stem,
@@ -503,14 +570,14 @@ impl RenameRule {
             Self::SerialNumber(params) => apply_serial(
                 stem,
                 &params.format,
-                serial_value(params.start, params.step, index),
+                serial_value(params.start, params.step, context.index),
                 params.digits,
                 params.position,
             ),
             Self::SerialReplace(params) => apply_serial_replace(
                 stem,
                 &params.format,
-                serial_value(params.start, params.step, index),
+                serial_value(params.start, params.step, context.index),
                 params.digits,
             ),
             Self::SerialPad(params) => apply_serial_pad(stem, params.target, params.digits),
@@ -526,6 +593,10 @@ impl RenameRule {
             Self::PinyinConvert(params) => {
                 apply_pinyin_convert(stem, params.format, &params.separator)
             }
+            Self::InsertDynamic(params) => {
+                apply_insert_dynamic(stem, &params.template, params.position, context)
+            }
+            Self::ReplaceDynamic(params) => apply_replace_dynamic(stem, &params.template, context),
         }
     }
 }
@@ -1159,6 +1230,204 @@ fn apply_pinyin_convert(stem: &str, format: PinyinFormat, separator: &str) -> St
     }
 }
 
+/// 文件系统快照：动态模板 `{mtime}` / `{size}` 的数据源；采集失败时整体缺席，占位符渲染为空
+struct FsMeta {
+    /// 修改时间（本地时区，文件系统不支持时缺席）
+    mtime: Option<DateTime<Local>>,
+    /// 文件大小（字节）
+    size: u64,
+}
+
+/// 采集文件系统快照：跟随符号链接，失败回落 `None`（调用方渲染为空并继续）
+fn snapshot_fs_meta(path: &std::path::Path) -> Option<FsMeta> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(FsMeta {
+        mtime: meta.modified().ok().map(DateTime::<Local>::from),
+        size: meta.len(),
+    })
+}
+
+/// 父目录名：取路径最后一段，目录为空、根目录或非 UTF-8 时返回空串
+fn parent_dir_name(dir: &str) -> &str {
+    if dir.is_empty() {
+        return "";
+    }
+    std::path::Path::new(dir)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+}
+
+/// 大小格式化：缺省字节数，`auto` 按 B/KB/MB/GB 自适应（1024 进制向下取整），`kb/mb/gb` 固定单位；未知单位返回 `None`
+fn format_size(size: u64, arg: Option<&str>) -> Option<String> {
+    const KB: u64 = 1024;
+    const MB: u64 = 1024 * 1024;
+    const GB: u64 = 1024 * 1024 * 1024;
+    match arg {
+        None => Some(size.to_string()),
+        Some("auto") => {
+            if size >= GB {
+                Some(format!("{}GB", size / GB))
+            } else if size >= MB {
+                Some(format!("{}MB", size / MB))
+            } else if size >= KB {
+                Some(format!("{}KB", size / KB))
+            } else {
+                Some(format!("{size}B"))
+            }
+        }
+        Some("kb") => Some(format!("{}KB", size / KB)),
+        Some("mb") => Some(format!("{}MB", size / MB)),
+        Some("gb") => Some(format!("{}GB", size / GB)),
+        Some(_) => None,
+    }
+}
+
+/// 单个占位符渲染：`{now[:格式]}` / `{mtime[:格式]}` / `{size[:单位]}` / `{ext}` / `{parent}`；
+/// 未知名、空参数或非法结构返回 `None`（调用方标无效并跳过本条），元数据缺席渲染为空串
+fn render_placeholder(
+    token: &str,
+    now: &DateTime<Local>,
+    fs: Option<&FsMeta>,
+    ext: &str,
+    parent: &str,
+) -> Option<String> {
+    const DEFAULT_TIME_FORMAT: &str = "%Y%m%d_%H%M%S";
+    let (name, arg) = match token.split_once(':') {
+        Some((name, arg)) => (name, Some(arg)),
+        None => (token, None),
+    };
+    match name {
+        "now" => {
+            let format = arg.unwrap_or(DEFAULT_TIME_FORMAT);
+            if format.is_empty() {
+                return None;
+            }
+            Some(now.format(format).to_string())
+        }
+        "mtime" => {
+            let format = arg.unwrap_or(DEFAULT_TIME_FORMAT);
+            if format.is_empty() {
+                return None;
+            }
+            Some(
+                fs.and_then(|meta| meta.mtime.as_ref())
+                    .map_or_else(String::new, |time| time.format(format).to_string()),
+            )
+        }
+        "size" => fs.map_or_else(|| Some(String::new()), |meta| format_size(meta.size, arg)),
+        "ext" => {
+            if arg.is_some() {
+                return None;
+            }
+            Some(ext.to_owned())
+        }
+        "parent" => {
+            if arg.is_some() {
+                return None;
+            }
+            Some(parent.to_owned())
+        }
+        _ => None,
+    }
+}
+
+/// 动态模板渲染：`{token}` / `{token:参数}` 占位符，`{{` / `}}` 转义为字面量；
+/// 未闭合括号、孤立 `}` 或未知占位符返回 `None`
+fn render_dynamic_template(
+    template: &str,
+    now: &DateTime<Local>,
+    fs: Option<&FsMeta>,
+    ext: &str,
+    parent: &str,
+) -> Option<String> {
+    let mut out = String::with_capacity(template.len());
+    let mut chars = template.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '{' {
+            if chars.peek() == Some(&'{') {
+                chars.next();
+                out.push('{');
+                continue;
+            }
+            let mut token = String::new();
+            let mut closed = false;
+            for inner in chars.by_ref() {
+                if inner == '}' {
+                    closed = true;
+                    break;
+                }
+                token.push(inner);
+            }
+            if !closed {
+                return None;
+            }
+            let value = render_placeholder(&token, now, fs, ext, parent)?;
+            out.push_str(&value);
+        } else if ch == '}' {
+            if chars.peek() == Some(&'}') {
+                chars.next();
+                out.push('}');
+            } else {
+                return None;
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    Some(out)
+}
+
+/// 插入动态值：空模板原样返回；渲染失败原样返回（可用性由 validity 另行标出）
+fn apply_insert_dynamic(
+    stem: &str,
+    template: &str,
+    position: i32,
+    context: &RuleApplyContext,
+) -> String {
+    if template.is_empty() {
+        return stem.to_owned();
+    }
+    let Some(rendered) = render_dynamic_template(
+        template,
+        context.now,
+        context.fs.as_ref(),
+        context.ext,
+        context.parent,
+    ) else {
+        return stem.to_owned();
+    };
+    insert_at(stem, &rendered, position)
+}
+
+/// 替换为动态值：整名替换为渲染结果；空模板或渲染失败原样返回
+fn apply_replace_dynamic(stem: &str, template: &str, context: &RuleApplyContext) -> String {
+    if template.is_empty() {
+        return stem.to_owned();
+    }
+    render_dynamic_template(
+        template,
+        context.now,
+        context.fs.as_ref(),
+        context.ext,
+        context.parent,
+    )
+    .unwrap_or_else(|| stem.to_owned())
+}
+
+/// 模板结构校验：空模板恒有效（跳过语义）；否则以固定采样试渲染，未知占位符或括号失衡即无效
+fn is_template_valid(template: &str) -> bool {
+    if template.is_empty() {
+        return true;
+    }
+    let sample = DateTime::<Local>::from(std::time::UNIX_EPOCH);
+    let fs = FsMeta {
+        mtime: None,
+        size: 0,
+    };
+    render_dynamic_template(template, &sample, Some(&fs), "", "").is_some()
+}
+
 /// 汇总预览名冲突：同目录下重名、空名、非法字符、仅大小写不同；
 /// 不同目录同名不算冲突（写盘路径不同）。
 fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameConflict>> {
@@ -1287,6 +1556,16 @@ pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
             valid: true,
             unsupported_replacement: false,
         },
+        RenameRule::InsertDynamic(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: is_template_valid(&params.template),
+            unsupported_replacement: false,
+        },
+        RenameRule::ReplaceDynamic(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: is_template_valid(&params.template),
+            unsupported_replacement: false,
+        },
     }
 }
 
@@ -1296,12 +1575,32 @@ pub fn preview_names(files: &[FileItem], rules: &[RenameRule]) -> PreviewReport 
         .iter()
         .filter(|rule| rule.params().enabled())
         .collect();
+    let dynamic_active = enabled.iter().any(|rule| {
+        matches!(
+            rule,
+            RenameRule::InsertDynamic(_) | RenameRule::ReplaceDynamic(_)
+        )
+    });
+    // 同批次统一当前时间：同批文件的 `{now}` 保持一致
+    let now = Local::now();
     let mut stems: Vec<String> = Vec::with_capacity(files.len());
     let mut previews: Vec<String> = Vec::with_capacity(files.len());
     for (file_index, file) in files.iter().enumerate() {
         let (stem, ext) = split_stem_ext(&file.name);
+        let fs = if dynamic_active {
+            snapshot_fs_meta(&source_path(file))
+        } else {
+            None
+        };
+        let context = RuleApplyContext {
+            index: file_index,
+            now: &now,
+            fs,
+            ext: ext.strip_prefix('.').unwrap_or(""),
+            parent: parent_dir_name(&file.dir),
+        };
         let next = enabled.iter().fold(stem.to_owned(), |current, rule| {
-            rule.apply(&current, file_index)
+            rule.apply(&current, &context)
         });
         stems.push(next.clone());
         previews.push(format!("{next}{ext}"));
@@ -2536,5 +2835,200 @@ mod tests {
         assert!(sub1.join("x.txt").exists());
         assert!(sub2.join("x.txt").exists());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// 插入动态值规则构造
+    fn insert_dynamic(id: &str, template: &str, position: i32) -> RenameRule {
+        RenameRule::InsertDynamic(InsertDynamicParams {
+            id: id.to_owned(),
+            enabled: true,
+            template: template.to_owned(),
+            position,
+        })
+    }
+
+    /// 替换为动态值规则构造
+    fn replace_dynamic(id: &str, template: &str) -> RenameRule {
+        RenameRule::ReplaceDynamic(ReplaceDynamicParams {
+            id: id.to_owned(),
+            enabled: true,
+            template: template.to_owned(),
+        })
+    }
+
+    /// 固定采样时间：与机器时区无关
+    fn sample_time() -> DateTime<Local> {
+        use chrono::TimeZone as _;
+        Local
+            .with_ymd_and_hms(2026, 3, 5, 9, 4, 7)
+            .single()
+            .unwrap()
+    }
+
+    #[test]
+    fn dynamic_contract_shape_uses_kebab_case_tags() {
+        let value: Value = serde_json::to_value(insert_dynamic("r", "{now}", -1)).unwrap();
+        assert_eq!(value["type"], Value::String("insert-dynamic".to_owned()));
+        assert_eq!(value["template"], Value::String("{now}".to_owned()));
+        let value: Value = serde_json::to_value(replace_dynamic("r", "{size}")).unwrap();
+        assert_eq!(value["type"], Value::String("replace-dynamic".to_owned()));
+    }
+
+    #[test]
+    fn dynamic_now_renders_strftime_samples() {
+        let sample = sample_time();
+        assert_eq!(
+            render_dynamic_template("{now:%Y%m%d_%H%M%S}", &sample, None, "", ""),
+            Some("20260305_090407".to_owned())
+        );
+        assert_eq!(
+            render_dynamic_template("v{now:%Y}!", &sample, None, "", ""),
+            Some("v2026!".to_owned())
+        );
+        // 缺省格式为紧凑安全形
+        assert_eq!(
+            render_dynamic_template("{now}", &sample, None, "", ""),
+            Some("20260305_090407".to_owned())
+        );
+    }
+
+    #[test]
+    fn dynamic_escape_renders_braces_literally() {
+        let sample = sample_time();
+        assert_eq!(
+            render_dynamic_template("v{{now}}x", &sample, None, "", ""),
+            Some("v{now}x".to_owned())
+        );
+        assert_eq!(
+            render_dynamic_template("100}}{ext}", &sample, None, "jpg", ""),
+            Some("100}jpg".to_owned())
+        );
+    }
+
+    #[test]
+    fn dynamic_invalid_templates_are_skipped_and_flagged() {
+        for template in [
+            "{unknown}",
+            "{now",
+            "a}b",
+            "{}",
+            "{ size}",
+            "{size:xx}",
+            "{ext:x}",
+            "{parent:y}",
+            "{now:}",
+            "{size:}",
+        ] {
+            let report = preview_names(&[file("1", "a.jpg")], &[insert_dynamic("r", template, -1)]);
+            assert_eq!(report.rows[0].preview, "a.jpg", "模板：{template}");
+            assert!(!report.rule_validity[0].valid, "模板：{template}");
+        }
+    }
+
+    #[test]
+    fn dynamic_empty_template_is_noop_and_valid() {
+        let report = preview_names(
+            &[file("1", "a.jpg")],
+            &[insert_dynamic("d", "", 0), replace_dynamic("e", "")],
+        );
+        assert_eq!(report.rows[0].preview, "a.jpg");
+        assert!(report.rule_validity.iter().all(|item| item.valid));
+    }
+
+    #[test]
+    fn dynamic_size_units_round_down() {
+        assert_eq!(format_size(4, None), Some("4".to_owned()));
+        assert_eq!(format_size(4, Some("auto")), Some("4B".to_owned()));
+        assert_eq!(format_size(1500, Some("auto")), Some("1KB".to_owned()));
+        assert_eq!(format_size(2048, Some("kb")), Some("2KB".to_owned()));
+        assert_eq!(
+            format_size(3 * 1024 * 1024, Some("mb")),
+            Some("3MB".to_owned())
+        );
+        assert_eq!(
+            format_size(2 * 1024 * 1024 * 1024, Some("gb")),
+            Some("2GB".to_owned())
+        );
+        assert_eq!(format_size(1, Some("xx")), None);
+    }
+
+    #[test]
+    #[allow(clippy::literal_string_with_formatting_args)]
+    fn dynamic_size_ext_parent_render_from_real_files() {
+        let dir = sandbox(&["doc.txt"]);
+        std::fs::write(dir.join("big.bin"), vec![0u8; 2048]).unwrap();
+        let parent = dir.file_name().unwrap().to_str().unwrap().to_owned();
+        let files = vec![
+            sandbox_file(&dir, "1", "doc.txt"),
+            sandbox_file(&dir, "2", "big.bin"),
+        ];
+        let rows = previews(
+            &files,
+            &[insert_dynamic(
+                "d",
+                "[{size}|{size:auto}|{ext}|{parent}]",
+                0,
+            )],
+        );
+        assert_eq!(
+            rows,
+            vec![
+                format!("[4|4B|txt|{parent}]doc.txt"),
+                format!("[2048|2KB|bin|{parent}]big.bin"),
+            ]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dynamic_mtime_renders_year_and_missing_falls_back_empty() {
+        let dir = sandbox(&["a.txt"]);
+        let files = vec![sandbox_file(&dir, "1", "a.txt")];
+        let rows = previews(&files, &[replace_dynamic("d", "{mtime:%Y}")]);
+        let stem = rows[0].strip_suffix(".txt").unwrap();
+        assert_eq!(stem.len(), 4);
+        assert!(stem.chars().all(|value| value.is_ascii_digit()));
+        // 缺失文件回落空串：整名被替换为空即空名冲突
+        let report = preview_names(
+            &[file("1", "a.txt")],
+            &[replace_dynamic("d", "{mtime}{size}")],
+        );
+        assert_eq!(report.rows[0].preview, ".txt");
+        assert!(report.rows[0].conflicts.contains(&NameConflict::Empty));
+        assert!(report.rule_validity[0].valid);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn dynamic_illegal_output_is_flagged_as_conflict() {
+        // `%H:%M` 渲染出冒号：结构有效，但落盘非法
+        let report = preview_names(
+            &[file("1", "a.txt")],
+            &[insert_dynamic("d", "{now:%H:%M}", -1)],
+        );
+        assert!(report.rule_validity[0].valid);
+        assert!(
+            report.rows[0]
+                .conflicts
+                .contains(&NameConflict::IllegalChars)
+        );
+    }
+
+    #[test]
+    fn dynamic_rules_compose_with_other_rules() {
+        assert_eq!(
+            previews(
+                &[file("1", "a.jpg")],
+                &[
+                    plain("r", "a", "photo", false),
+                    insert_dynamic("d", "-{ext}", -1)
+                ]
+            ),
+            vec!["photo-jpg.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(&[file("1", "a.jpg")], &[replace_dynamic("d", "{ext}")]),
+            vec!["jpg.jpg".to_owned()]
+        );
     }
 }

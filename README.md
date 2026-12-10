@@ -8,7 +8,7 @@ Select files → combine rules → review every new name → apply once
 
 ## Features
 
-- Rename workbench: rule sequence (find & replace / case / numbering / affix) with enable and reorder, live backend preview and conflict markers, confirmed apply with per-file failure isolation
+- Rename workbench: rule sequence (find & replace / affix / numbering / remove & trim / text conversion / dynamic values) with enable and reorder, live backend preview and conflict markers, confirmed apply with per-file failure isolation
 - File intake: window drag-drop or system file dialog, deduplicated
 - Favorites: save current rules, import and manage them on the favorites page
 - Appearance: light / dark, 11 color themes, tabs / sidebar / dashboard layouts, font family / weight / size

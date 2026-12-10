@@ -514,6 +514,102 @@ describe("规则序列", () => {
     expect(onAdd).toHaveBeenCalledWith("pinyin-convert");
   });
 
+  it("悬停动态数值分组，两个操作分别回传类型", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd,
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Dynamic values")).closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Insert dynamic value"));
+    expect(onAdd).toHaveBeenCalledWith("insert-dynamic");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup = (await screen.findByText("Dynamic values")).closest("button");
+    await user.hover(regroup as HTMLButtonElement);
+    await user.click(await screen.findByText("Replace with dynamic value"));
+    expect(onAdd).toHaveBeenCalledWith("replace-dynamic");
+  });
+
+  it("动态模板表单回传模板、预设插入与位置", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const dynamicRule: RenameRule = {
+      id: "d1",
+      enabled: true,
+      type: "insert-dynamic",
+      template: "{now}",
+      position: -1,
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [dynamicRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Template")).not.toBeNull();
+    const templateInput = screen.getByPlaceholderText(
+      "e.g. {now:%Y%m%d}_{size}",
+    ) as HTMLInputElement;
+    // 预设按钮在光标处插入：先置光标到末尾再点
+    templateInput.focus();
+    templateInput.setSelectionRange(templateInput.value.length, templateInput.value.length);
+    await user.click(screen.getByRole("button", { name: "{size}" }));
+    expect(onUpdate).toHaveBeenCalledWith({ ...dynamicRule, template: "{now}{size}" });
+    await user.clear(templateInput);
+    await user.type(templateInput, "v2-");
+    expect(onUpdate).toHaveBeenCalledWith({ ...dynamicRule, template: "v2-" });
+    await user.clear(screen.getByRole("spinbutton"));
+    await user.type(screen.getByRole("spinbutton"), "0");
+    expect(onUpdate).toHaveBeenCalledWith({ ...dynamicRule, position: 0 });
+  });
+
+  it("动态模板非法时展示模板非法提示", () => {
+    const dynamicRule: RenameRule = {
+      id: "d2",
+      enabled: true,
+      type: "replace-dynamic",
+      template: "{unknown}",
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [dynamicRule],
+        validity: [{ id: "d2", valid: false, unsupportedReplacement: false }],
+        onAdd: vi.fn(),
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Unknown placeholder in template, rule skipped")).not.toBeNull();
+  });
+
   it("简繁转换表单切换方向", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();

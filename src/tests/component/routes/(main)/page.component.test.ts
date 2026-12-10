@@ -253,6 +253,11 @@ function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
             // 测试桩不内嵌拼音字表，原样透传；精确语义由 cargo test 覆盖
             return current;
           }
+          case "insert-dynamic":
+          case "replace-dynamic": {
+            // 测试桩不做文件系统采集与时间渲染，原样透传；精确语义由 cargo test 覆盖
+            return current;
+          }
         }
       }, stem);
     return { id: file.id, original: file.name, preview: next + ext, conflicts: [] };

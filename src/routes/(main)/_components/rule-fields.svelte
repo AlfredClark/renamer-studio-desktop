@@ -27,6 +27,35 @@
   const CASE_MODES = ["upper", "lower", "toggle", "capitalize", "title"] as const;
   const PINYIN_FORMATS = ["lower", "upper", "each", "first"] as const;
 
+  /** 动态模板预设占位符：一键插入光标处 */
+  const DYNAMIC_PRESETS = [
+    "{now}",
+    "{now:%Y%m%d}",
+    "{mtime}",
+    "{mtime:%Y%m%d}",
+    "{size}",
+    "{size:auto}",
+    "{ext}",
+    "{parent}",
+  ] as const;
+
+  /** 模板输入框引用：预设按钮在光标处插入 */
+  let templateRef: HTMLInputElement | null = $state(null);
+
+  /** 预设占位符插入：有光标则插在光标处，否则追加到末尾，之后恢复焦点与光标 */
+  function insertPreset(preset: string, current: string, apply: (next: string) => void): void {
+    const element = templateRef;
+    const start = element?.selectionStart ?? current.length;
+    const end = element?.selectionEnd ?? start;
+    const next = `${current.slice(0, start)}${preset}${current.slice(end)}`;
+    apply(next);
+    const cursor = start + preset.length;
+    requestAnimationFrame(() => {
+      element?.focus();
+      element?.setSelectionRange(cursor, cursor);
+    });
+  }
+
   /** 数字输入回落：非法输入保持旧值，小数向下取整 */
   function toNumber(raw: string, fallback: number): number {
     const value = Number(raw);
@@ -472,5 +501,45 @@
         oninput={(event) => onUpdate({ ...rule, separator: event.currentTarget.value })}
       />
     </label>
+  </div>
+{:else if rule.type === "insert-dynamic" || rule.type === "replace-dynamic"}
+  <div class="flex flex-col gap-2">
+    <label class="flex flex-col gap-1 text-xs">
+      {m.rename_dynamic_template()}
+      <Input
+        bind:ref={templateRef}
+        value={rule.template}
+        placeholder={m.rename_dynamic_template_placeholder()}
+        oninput={(event) => onUpdate({ ...rule, template: event.currentTarget.value })}
+      />
+    </label>
+    <div class="flex flex-wrap gap-1">
+      {#each DYNAMIC_PRESETS as preset (preset)}
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={() =>
+            insertPreset(preset, rule.template, (template) => onUpdate({ ...rule, template }))}
+        >
+          {preset}
+        </Button>
+      {/each}
+    </div>
+    {#if rule.type === "insert-dynamic"}
+      <label class="flex flex-col gap-1 text-xs">
+        {m.rename_insert_position()}
+        <Input
+          type="number"
+          value={rule.position}
+          oninput={(event) =>
+            onUpdate({ ...rule, position: toNumber(event.currentTarget.value, rule.position) })}
+        />
+      </label>
+      <p class="text-xs text-muted-foreground">{m.rename_insert_position_hint()}</p>
+    {/if}
+    <p class="text-xs text-muted-foreground">{m.rename_dynamic_template_hint()}</p>
+    {#if validity && !validity.valid}
+      <p class="text-xs text-destructive">{m.rename_dynamic_invalid_template()}</p>
+    {/if}
   </div>
 {/if}

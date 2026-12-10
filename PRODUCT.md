@@ -40,7 +40,7 @@ web
 - mode-watcher 明暗主题 + 11 套配色主题（含默认 neutral）（`data-color-theme`）；三套布局（tabs / sidebar / dashboard）；系统字体选择 + 字重 + 字号。
 - 前端 Paraglide（en / zh-CN）+ 后端 rust-i18n 双轨国际化，唯一持久化点是后端 `config.json` 的 `locale`。
 - 前端 ErrorBoundary + 后端 panic 钩子双崩溃兜底（兜底文件 `renamer_studio_crash.log`）。
-- 首页批量重命名工作台：左栏操作序列（查找替换 / 大小写 / 序号 / 前缀后缀）+ 右栏文件列表（拖放或系统对话框加入）+ 实时预览与冲突标记，面板比例持久化；真写盘待后端阶段接入。
+- 首页批量重命名工作台：左栏操作序列（查找替换 / 添加字符 / 序号编号 / 删除裁剪 / 字符转换 / 动态数值）+ 右栏文件列表（拖放或系统对话框加入）+ 实时预览与冲突标记，面板比例持久化；真写盘待后端阶段接入。
 - 桌面外壳：无边框窗口 + 自绘标题栏、系统托盘（`renamer-studio-tray`）、关闭行为（prompt / exit / minimize_to_tray）、开机自启、窗口状态恢复、单实例聚焦 + 深链转发（`renamer-studio://`）、显示应用全局快捷键、更新检查（120s 超时）。
 
 **规划中（尚未实现）：**

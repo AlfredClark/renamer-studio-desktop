@@ -165,4 +165,23 @@ describe("createRule", () => {
       separator: "",
     });
   });
+
+  it("插入动态值默认当前时间模板与末尾位置", () => {
+    expect(createRule("insert-dynamic", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "insert-dynamic",
+      template: "{now:%Y%m%d_%H%M%S}",
+      position: -1,
+    });
+  });
+
+  it("替换为动态值默认当前时间模板", () => {
+    expect(createRule("replace-dynamic", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "replace-dynamic",
+      template: "{now:%Y%m%d_%H%M%S}",
+    });
+  });
 });
