@@ -84,4 +84,48 @@ describe("createRule", () => {
       digits: 2,
     });
   });
+
+  it("查找删除默认文本空内容不区分大小写", () => {
+    expect(createRule("find-delete", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "find-delete",
+      mode: "text",
+      content: "",
+      matchCase: false,
+    });
+  });
+
+  it("区间删除默认起止相等原样返回", () => {
+    expect(createRule("range-delete", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "range-delete",
+      start: 0,
+      end: 0,
+    });
+  });
+
+  it("区间裁剪默认保留全部", () => {
+    expect(createRule("range-keep", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "range-keep",
+      start: 0,
+      end: -1,
+    });
+  });
+
+  it("类型删除默认全假原样返回", () => {
+    expect(createRule("type-delete", "r")).toEqual({
+      id: "r",
+      enabled: true,
+      type: "type-delete",
+      digits: false,
+      letters: false,
+      whitespace: false,
+      symbols: false,
+      chinese: false,
+    });
+  });
 });

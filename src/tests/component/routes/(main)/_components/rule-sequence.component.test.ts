@@ -339,6 +339,138 @@ describe("规则序列", () => {
     expect(onUpdate).toHaveBeenCalledWith({ ...padRule, target: "leading" });
   });
 
+  it("悬停删除裁剪分组，四个操作分别回传类型", async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn();
+    render(RuleSequence, {
+      props: {
+        rules: [],
+        validity: [],
+        onAdd,
+        onUpdate: vi.fn(),
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const group = (await screen.findByText("Remove & trim")).closest("button");
+    expect(group).not.toBeNull();
+    await user.hover(group as HTMLButtonElement);
+    await user.click(await screen.findByText("Find & delete"));
+    expect(onAdd).toHaveBeenCalledWith("find-delete");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup = (await screen.findByText("Remove & trim")).closest("button");
+    await user.hover(regroup as HTMLButtonElement);
+    await user.click(await screen.findByText("Delete range"));
+    expect(onAdd).toHaveBeenCalledWith("range-delete");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup2 = (await screen.findByText("Remove & trim")).closest("button");
+    await user.hover(regroup2 as HTMLButtonElement);
+    await user.click(await screen.findByText("Keep range"));
+    expect(onAdd).toHaveBeenCalledWith("range-keep");
+
+    await user.click(screen.getByRole("combobox", { name: "Add operation" }));
+    const regroup3 = (await screen.findByText("Remove & trim")).closest("button");
+    await user.hover(regroup3 as HTMLButtonElement);
+    await user.click(await screen.findByText("Delete by type"));
+    expect(onAdd).toHaveBeenCalledWith("type-delete");
+  });
+
+  it("查找删除表单回传内容", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const deleteRule: RenameRule = {
+      id: "d1",
+      enabled: true,
+      type: "find-delete",
+      mode: "text",
+      content: "",
+      matchCase: false,
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [deleteRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(screen.getByText("Mode")).not.toBeNull();
+    await user.click(screen.getByRole("button", { name: "Regex" }));
+    expect(onUpdate).toHaveBeenCalledWith({ ...deleteRule, mode: "regex" });
+  });
+
+  it("区间删除表单展示原序提示", async () => {
+    const onUpdate = vi.fn();
+    const rangeRule: RenameRule = {
+      id: "d2",
+      enabled: true,
+      type: "range-delete",
+      start: 0,
+      end: 0,
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [rangeRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    expect(
+      screen.getByText("0 is start, -1 is end, wrapped ranges keep original order"),
+    ).not.toBeNull();
+  });
+
+  it("类型删除表单切换字符类别", async () => {
+    const user = userEvent.setup();
+    const onUpdate = vi.fn();
+    const typeRule: RenameRule = {
+      id: "d3",
+      enabled: true,
+      type: "type-delete",
+      digits: false,
+      letters: false,
+      whitespace: false,
+      symbols: false,
+      chinese: false,
+    };
+    render(RuleSequence, {
+      props: {
+        rules: [typeRule],
+        validity: [],
+        onAdd: vi.fn(),
+        onUpdate,
+        onRemove: vi.fn(),
+        onMove: vi.fn(),
+        favorites: [],
+        onImportFavorite: vi.fn(),
+        onRequestSave: vi.fn(),
+      },
+    });
+
+    await user.click(screen.getByRole("switch", { name: "Digits" }));
+    expect(onUpdate).toHaveBeenCalledWith({ ...typeRule, digits: true });
+  });
+
   it("开关切换回传整条规则", async () => {
     const user = userEvent.setup();
     const onUpdate = vi.fn();

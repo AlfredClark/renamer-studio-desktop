@@ -347,6 +347,27 @@ export type FileOutcome =
 /**  改名失败 */
 { outcome: "failed" };
 
+/**  查找删除方式：文本按字面量匹配，正则按正则解释 */
+export type FindDeleteMode = 
+/**  文本查找 */
+"text" | 
+/**  正则查找 */
+"regex";
+
+/**  查找删除公共参数：查到即删，作用于主名 */
+export type FindDeleteParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  查找方式 */
+	mode: FindDeleteMode,
+	/**  查找内容：空时整条跳过 */
+	content: string,
+	/**  是否区分大小写 */
+	matchCase: boolean,
+};
+
 /**  查找替换公共参数：作用于主名 */
 export type FindReplaceParams = {
 	/**  规则唯一标识 */
@@ -407,7 +428,19 @@ export type PreviewRow = {
 	conflicts: NameConflict[],
 };
 
-/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接 */
+/**  区间公共参数：起止均按插入坐标（0 表示开头，-1 表示结尾），超界贴靠两端 */
+export type RangeParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  区间起点 */
+	start: number,
+	/**  区间终点 */
+	end: number,
+};
+
+/**  重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名 */
 export type RenameRule = 
 /**  常规查找规则 */
 {
@@ -440,7 +473,23 @@ export type RenameRule =
 /**  序号补齐规则：规范已有数字串的宽度，不改变数字本身 */
 {
 	type: "serial-pad",
-} & SerialPadParams;
+} & SerialPadParams | 
+/**  查找删除规则：查到即删 */
+{
+	type: "find-delete",
+} & FindDeleteParams | 
+/**  区间删除规则：删除起止区间内的文本，起止相等时原样返回 */
+{
+	type: "range-delete",
+} & RangeParams | 
+/**  区间裁剪规则：仅保留起止区间内的文本，起止相等时返回空串 */
+{
+	type: "range-keep",
+} & RangeParams | 
+/**  类型删除规则：删除勾选的字符类别，全假时原样返回 */
+{
+	type: "type-delete",
+} & TypeDeleteParams;
 
 /**  单条规则的可用性：非法正则或含不支持的替换符时应用被阻止 */
 export type RuleValidity = {
@@ -523,6 +572,24 @@ export type SystemInfo = {
 	arch: string,
 	/**  主机名 */
 	hostname: string,
+};
+
+/**  类型删除公共参数：勾选类别即删，全假时整条跳过 */
+export type TypeDeleteParams = {
+	/**  规则唯一标识 */
+	id: string,
+	/**  是否参与预览与执行 */
+	enabled: boolean,
+	/**  删除 ASCII 数字 */
+	digits: boolean,
+	/**  删除 ASCII 字母 */
+	letters: boolean,
+	/**  删除空白字符 */
+	whitespace: boolean,
+	/**  删除符号：补集语义（非字母数字、非空白、非中文） */
+	symbols: boolean,
+	/**  删除中文汉字（CJK 主块 + 扩展 A） */
+	chinese: boolean,
 };
 
 /**  可用的更新信息：只含前端展示所需字段，插件的 `Update` 句柄不出命令边界 */

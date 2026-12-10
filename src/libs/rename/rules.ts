@@ -64,5 +64,35 @@ export function createRule(type: RenameRuleType, id: string): RenameRule {
       const rule: RenameRule = { ...base, type, target: "trailing", digits: 2 };
       return rule;
     }
+    case "find-delete": {
+      const rule: RenameRule = {
+        ...base,
+        type,
+        mode: "text",
+        content: "",
+        matchCase: false,
+      };
+      return rule;
+    }
+    case "range-delete": {
+      const rule: RenameRule = { ...base, type, start: 0, end: 0 };
+      return rule;
+    }
+    case "range-keep": {
+      const rule: RenameRule = { ...base, type, start: 0, end: -1 };
+      return rule;
+    }
+    case "type-delete": {
+      const rule: RenameRule = {
+        ...base,
+        type,
+        digits: false,
+        letters: false,
+        whitespace: false,
+        symbols: false,
+        chinese: false,
+      };
+      return rule;
+    }
   }
 }

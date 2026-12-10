@@ -119,7 +119,68 @@ pub struct SerialPadParams {
     pub digits: u32,
 }
 
-/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接
+/// 查找删除方式：文本按字面量匹配，正则按正则解释
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum FindDeleteMode {
+    /// 文本查找
+    Text,
+    /// 正则查找
+    Regex,
+}
+
+/// 查找删除公共参数：查到即删，作用于主名
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FindDeleteParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 查找方式
+    pub mode: FindDeleteMode,
+    /// 查找内容：空时整条跳过
+    pub content: String,
+    /// 是否区分大小写
+    pub match_case: bool,
+}
+
+/// 区间公共参数：起止均按插入坐标（0 表示开头，-1 表示结尾），超界贴靠两端
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RangeParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 区间起点
+    pub start: i32,
+    /// 区间终点
+    pub end: i32,
+}
+
+/// 类型删除公共参数：勾选类别即删，全假时整条跳过
+#[allow(clippy::struct_excessive_bools)]
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TypeDeleteParams {
+    /// 规则唯一标识
+    pub id: String,
+    /// 是否参与预览与执行
+    pub enabled: bool,
+    /// 删除 ASCII 数字
+    pub digits: bool,
+    /// 删除 ASCII 字母
+    pub letters: bool,
+    /// 删除空白字符
+    pub whitespace: bool,
+    /// 删除符号：补集语义（非字母数字、非空白、非中文）
+    pub symbols: bool,
+    /// 删除中文汉字（CJK 主块 + 扩展 A）
+    pub chinese: bool,
+}
+
+/// 重命名规则：常规查找按字面量匹配，正则查找按正则解释查找串，添加前后缀拼接固定文本，插入按位置拼接，删除裁剪按区间或类别精简主名
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum RenameRule {
@@ -139,6 +200,14 @@ pub enum RenameRule {
     SerialReplace(SerialReplaceParams),
     /// 序号补齐规则：规范已有数字串的宽度，不改变数字本身
     SerialPad(SerialPadParams),
+    /// 查找删除规则：查到即删
+    FindDelete(FindDeleteParams),
+    /// 区间删除规则：删除起止区间内的文本，起止相等时原样返回
+    RangeDelete(RangeParams),
+    /// 区间裁剪规则：仅保留起止区间内的文本，起止相等时返回空串
+    RangeKeep(RangeParams),
+    /// 类型删除规则：删除勾选的字符类别，全假时原样返回
+    TypeDelete(TypeDeleteParams),
 }
 
 /// 规则公共字段访问：各参数结构体的 `id` / `enabled` 统一入口，新增规则类型时实现本特征即可
@@ -209,6 +278,36 @@ impl RuleParams for SerialPadParams {
     }
 }
 
+impl RuleParams for FindDeleteParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for RangeParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
+impl RuleParams for TypeDeleteParams {
+    fn id(&self) -> &str {
+        &self.id
+    }
+
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+}
+
 /// 规则行为：公共字段经 [`RuleParams`] 访问，语义按变体分支
 impl RenameRule {
     /// 公共参数访问
@@ -220,6 +319,9 @@ impl RenameRule {
             Self::SerialNumber(params) => params,
             Self::SerialReplace(params) => params,
             Self::SerialPad(params) => params,
+            Self::FindDelete(params) => params,
+            Self::RangeDelete(params) | Self::RangeKeep(params) => params,
+            Self::TypeDelete(params) => params,
         }
     }
 
@@ -257,6 +359,12 @@ impl RenameRule {
                 params.digits,
             ),
             Self::SerialPad(params) => apply_serial_pad(stem, params.target, params.digits),
+            Self::FindDelete(params) => {
+                apply_find_delete(stem, params.mode, &params.content, params.match_case)
+            }
+            Self::RangeDelete(params) => apply_range_delete(stem, params.start, params.end),
+            Self::RangeKeep(params) => apply_range_keep(stem, params.start, params.end),
+            Self::TypeDelete(params) => apply_type_delete(stem, params),
         }
     }
 }
@@ -676,6 +784,87 @@ fn apply_replace(
     regex.replace_all(stem, replace_with).to_string()
 }
 
+/// 查找删除：查到即删，空内容或非法正则时原样返回
+fn apply_find_delete(stem: &str, mode: FindDeleteMode, content: &str, match_case: bool) -> String {
+    apply_replace(stem, content, "", mode == FindDeleteMode::Regex, match_case)
+}
+
+/// 区间端点解析：复用插入坐标（0 表示开头，-1 表示结尾），超界贴靠两端
+fn resolve_range_index(len: usize, position: i32) -> usize {
+    resolve_insert_index(len, position)
+}
+
+/// 按 Unicode 标量取子串 `[start, end)`：调用方保证端点已贴靠且有序
+fn slice_chars(stem: &str, start: usize, end: usize) -> String {
+    stem.chars()
+        .skip(start)
+        .take(end.saturating_sub(start))
+        .collect()
+}
+
+/// 区间删除：起止相等原样返回；小于删 `[s, e)`；大于删两端保留中间，均保原序
+fn apply_range_delete(stem: &str, start: i32, end: i32) -> String {
+    let len = stem.chars().count();
+    let from = resolve_range_index(len, start);
+    let to = resolve_range_index(len, end);
+    if from == to {
+        return stem.to_owned();
+    }
+    if from < to {
+        format!(
+            "{}{}",
+            slice_chars(stem, 0, from),
+            slice_chars(stem, to, len)
+        )
+    } else {
+        slice_chars(stem, to, from)
+    }
+}
+
+/// 区间裁剪：起止相等返回空串；小于留 `[s, e)`；大于留两端 `[0, e) + [s, len)`，均保原序
+fn apply_range_keep(stem: &str, start: i32, end: i32) -> String {
+    let len = stem.chars().count();
+    let from = resolve_range_index(len, start);
+    let to = resolve_range_index(len, end);
+    if from == to {
+        return String::new();
+    }
+    if from < to {
+        slice_chars(stem, from, to)
+    } else {
+        format!(
+            "{}{}",
+            slice_chars(stem, 0, to),
+            slice_chars(stem, from, len)
+        )
+    }
+}
+
+/// 是否中文汉字：CJK 主块 + 扩展 A（v1 范围）
+const fn is_chinese(value: char) -> bool {
+    matches!(value, '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}')
+}
+
+/// 类型删除：勾选类别即删，全假原样返回；符号为补集（非字母数字、非空白、非中文）；剩余字符保原序
+fn apply_type_delete(stem: &str, params: &TypeDeleteParams) -> String {
+    if !(params.digits || params.letters || params.whitespace || params.symbols || params.chinese) {
+        return stem.to_owned();
+    }
+    stem.chars()
+        .filter(|value| {
+            let remove = (params.digits && value.is_ascii_digit())
+                || (params.letters && value.is_ascii_alphabetic())
+                || (params.whitespace && value.is_whitespace())
+                || (params.chinese && is_chinese(*value))
+                || (params.symbols
+                    && !(value.is_ascii_alphanumeric()
+                        || value.is_whitespace()
+                        || is_chinese(*value)));
+            !remove
+        })
+        .collect()
+}
+
 /// 汇总预览名冲突：同目录下重名、空名、非法字符、仅大小写不同；
 /// 不同目录同名不算冲突（写盘路径不同）。
 fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameConflict>> {
@@ -720,7 +909,7 @@ fn collect_conflicts(files: &[FileItem], previews: &[String]) -> Vec<Vec<NameCon
 }
 
 /// 单条规则的可用性：正则非法标 `valid: false`，含 JS 专有替换符标 `unsupported_replacement`；
-/// 普通查找的字面串恒合法，添加前后缀与插入字符恒可用
+/// 普通查找的字面串恒合法，添加前后缀、插入字符、区间与类型删除恒可用
 pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
     match rule {
         RenameRule::PlainReplace(params) => RuleValidity {
@@ -757,6 +946,29 @@ pub fn rule_validity(rule: &RenameRule) -> RuleValidity {
             unsupported_replacement: false,
         },
         RenameRule::SerialPad(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::FindDelete(params) => {
+            let valid = match params.mode {
+                FindDeleteMode::Text => true,
+                FindDeleteMode::Regex => {
+                    params.content.is_empty() || is_regex_valid(&params.content)
+                }
+            };
+            RuleValidity {
+                id: params.id.clone(),
+                valid,
+                unsupported_replacement: false,
+            }
+        }
+        RenameRule::RangeDelete(params) | RenameRule::RangeKeep(params) => RuleValidity {
+            id: params.id.clone(),
+            valid: true,
+            unsupported_replacement: false,
+        },
+        RenameRule::TypeDelete(params) => RuleValidity {
             id: params.id.clone(),
             valid: true,
             unsupported_replacement: false,
@@ -1330,6 +1542,197 @@ mod tests {
     fn serial_counts_unicode_scalars_like_insert() {
         let rows = preview_names(&[file("1", "文件.txt")], &[serial("s", "[#N]", 1, 1, 1, 1)]);
         assert_eq!(rows.rows[0].preview, "文[1]件.txt");
+    }
+
+    /// 查找删除规则构造
+    fn find_delete(id: &str, mode: FindDeleteMode, content: &str, match_case: bool) -> RenameRule {
+        RenameRule::FindDelete(FindDeleteParams {
+            id: id.to_owned(),
+            enabled: true,
+            mode,
+            content: content.to_owned(),
+            match_case,
+        })
+    }
+
+    /// 区间删除规则构造
+    fn range_delete(id: &str, start: i32, end: i32) -> RenameRule {
+        RenameRule::RangeDelete(RangeParams {
+            id: id.to_owned(),
+            enabled: true,
+            start,
+            end,
+        })
+    }
+
+    /// 区间裁剪规则构造
+    fn range_keep(id: &str, start: i32, end: i32) -> RenameRule {
+        RenameRule::RangeKeep(RangeParams {
+            id: id.to_owned(),
+            enabled: true,
+            start,
+            end,
+        })
+    }
+
+    /// 类型删除规则构造
+    #[allow(clippy::fn_params_excessive_bools)]
+    fn type_delete(
+        id: &str,
+        digits: bool,
+        letters: bool,
+        whitespace: bool,
+        symbols: bool,
+        chinese: bool,
+    ) -> RenameRule {
+        RenameRule::TypeDelete(TypeDeleteParams {
+            id: id.to_owned(),
+            enabled: true,
+            digits,
+            letters,
+            whitespace,
+            symbols,
+            chinese,
+        })
+    }
+
+    #[test]
+    fn find_delete_removes_text_matches() {
+        assert_eq!(
+            previews(
+                &[file("1", "abcabc.jpg")],
+                &[find_delete("r", FindDeleteMode::Text, "bc", false)]
+            ),
+            vec!["aa.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(
+                &[file("1", "img_01.jpg")],
+                &[find_delete("r", FindDeleteMode::Text, "IMG", false)]
+            ),
+            vec!["_01.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn find_delete_respects_match_case() {
+        assert_eq!(
+            previews(
+                &[file("1", "img_01.jpg")],
+                &[find_delete("r", FindDeleteMode::Text, "IMG", true)]
+            ),
+            vec!["img_01.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn find_delete_supports_regex_and_flags_invalid() {
+        assert_eq!(
+            previews(
+                &[file("1", "img01.jpg")],
+                &[find_delete("r", FindDeleteMode::Regex, "\\d+", false)]
+            ),
+            vec!["img.jpg".to_owned()]
+        );
+        let report = preview_names(
+            &[file("1", "img01.jpg")],
+            &[find_delete("r", FindDeleteMode::Regex, "([)", false)],
+        );
+        assert_eq!(report.rows[0].preview, "img01.jpg");
+        assert!(!report.rule_validity[0].valid);
+        assert_eq!(
+            previews(
+                &[file("1", "a.jpg")],
+                &[find_delete("r", FindDeleteMode::Text, "", false)]
+            ),
+            vec!["a.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn range_delete_covers_forward_wrap_and_noop() {
+        assert_eq!(
+            previews(&[file("1", "abcde.jpg")], &[range_delete("r", 1, 3)]),
+            vec!["ade.jpg".to_owned()]
+        );
+        // 起止相等原样返回
+        assert_eq!(
+            previews(&[file("1", "abcde.jpg")], &[range_delete("r", 1, 1)]),
+            vec!["abcde.jpg".to_owned()]
+        );
+        // 起点大于终点删两端保留中间：(-2, 1) 删 a 与 e
+        assert_eq!(
+            previews(&[file("1", "abcde.jpg")], &[range_delete("r", -2, 1)]),
+            vec!["bcd.jpg".to_owned()]
+        );
+        // 超界贴靠后再判
+        assert_eq!(
+            previews(&[file("1", "abc.jpg")], &[range_delete("r", -99, 99)]),
+            vec![".jpg".to_owned()]
+        );
+        // 按 Unicode 标量计数不断字节
+        assert_eq!(
+            previews(&[file("1", "文件名.txt")], &[range_delete("r", 1, 2)]),
+            vec!["文名.txt".to_owned()]
+        );
+    }
+
+    #[test]
+    fn range_keep_keeps_forward_wrap_and_empty_on_equal() {
+        assert_eq!(
+            previews(&[file("1", "abcde.jpg")], &[range_keep("r", 1, 3)]),
+            vec!["bc.jpg".to_owned()]
+        );
+        // wrap 按原序拼接两端
+        assert_eq!(
+            previews(&[file("1", "abcde.jpg")], &[range_keep("r", -2, 1)]),
+            vec!["ae.jpg".to_owned()]
+        );
+        // 裁剪默认 (0, -1) 保留全部
+        assert_eq!(
+            previews(&[file("1", "abcde.jpg")], &[range_keep("r", 0, -1)]),
+            vec!["abcde.jpg".to_owned()]
+        );
+    }
+
+    #[test]
+    fn range_keep_equal_returns_empty_and_conflicts() {
+        let report = preview_names(&[file("1", "abcde.jpg")], &[range_keep("r", 1, 1)]);
+        assert_eq!(report.rows[0].preview, ".jpg");
+        assert!(report.rows[0].conflicts.contains(&NameConflict::Empty));
+    }
+
+    #[test]
+    fn type_delete_removes_selected_categories() {
+        assert_eq!(
+            previews(
+                &[file("1", "img_01.jpg")],
+                &[type_delete("r", true, false, false, false, false)]
+            ),
+            vec!["img_.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(
+                &[file("1", "a b-c.jpg")],
+                &[type_delete("r", false, false, true, true, false)]
+            ),
+            vec!["abc.jpg".to_owned()]
+        );
+        assert_eq!(
+            previews(
+                &[file("1", "文件A1.jpg")],
+                &[type_delete("r", false, false, false, false, true)]
+            ),
+            vec!["A1.jpg".to_owned()]
+        );
+        // 五项全假原样返回
+        assert_eq!(
+            previews(
+                &[file("1", "a1.jpg")],
+                &[type_delete("r", false, false, false, false, false)]
+            ),
+            vec!["a1.jpg".to_owned()]
+        );
     }
 
     #[test]

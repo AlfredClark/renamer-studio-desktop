@@ -149,6 +149,57 @@ function literalPreview(files: FileItem[], rules: RenameRule[]): PreviewReport {
               current.slice(0, found.index) + padded + current.slice(found.index + digits.length)
             );
           }
+          case "find-delete": {
+            if (rule.content === "") return current;
+            if (rule.mode === "text") {
+              return current.split(rule.content).join("");
+            }
+            try {
+              return current.replace(new RegExp(rule.content, rule.matchCase ? "g" : "gi"), "");
+            } catch {
+              return current;
+            }
+          }
+          case "range-delete":
+          case "range-keep": {
+            const chars = [...current];
+            const resolve = (position: number): number =>
+              position < 0
+                ? Math.max(0, chars.length + position + 1)
+                : Math.min(position, chars.length);
+            const from = resolve(rule.start);
+            const to = resolve(rule.end);
+            if (from === to) return rule.type === "range-delete" ? current : "";
+            if (from < to) {
+              const kept =
+                rule.type === "range-delete"
+                  ? [...chars.slice(0, from), ...chars.slice(to)]
+                  : chars.slice(from, to);
+              return kept.join("");
+            }
+            return rule.type === "range-delete"
+              ? chars.slice(to, from).join("")
+              : [...chars.slice(0, to), ...chars.slice(from)].join("");
+          }
+          case "type-delete": {
+            if (!(rule.digits || rule.letters || rule.whitespace || rule.symbols || rule.chinese)) {
+              return current;
+            }
+            const isChinese = (value: string): boolean =>
+              /[\u3400-\u4DBF\u4E00-\u9FFF]/.test(value);
+            return [...current]
+              .filter((value) => {
+                const remove =
+                  (rule.digits && /[0-9]/.test(value)) ||
+                  (rule.letters && /[A-Za-z]/.test(value)) ||
+                  (rule.whitespace && /\s/.test(value)) ||
+                  (rule.chinese && isChinese(value)) ||
+                  (rule.symbols &&
+                    !(/[A-Za-z0-9]/.test(value) || /\s/.test(value) || isChinese(value)));
+                return !remove;
+              })
+              .join("");
+          }
         }
       }, stem);
     return { id: file.id, original: file.name, preview: next + ext, conflicts: [] };
