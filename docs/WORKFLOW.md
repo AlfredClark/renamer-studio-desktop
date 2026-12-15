@@ -2,7 +2,7 @@
 
 > 按需文档：跑命令、改文案、加后端命令、发版、验收时读本文件；日常规则结论见 `AGENTS.md`。
 > 所有命令以仓库根目录为基准执行；优先使用以下命令，禁止另起等效命令。
-> 包管理器为 `pnpm@12.26.0`（以 `package.json` 的 `packageManager` 为准），Node `>=26`；Rust 工具链锁定 `1.100.1`（见 `rust-toolchain.toml`）。此处为高频清单，完整脚本以 `package.json` 为准。
+> 包管理器为 `pnpm@12.29.0`（以 `package.json` 的 `packageManager` 为准），Node `>=26.15.0 <27.0.0`；Rust 工具链锁定 `1.100.1`（见 `rust-toolchain.toml`）。此处为高频清单，完整脚本以 `package.json` 为准。
 
 ---
 
@@ -36,7 +36,7 @@ pnpm test:cargo                    # 后端测试，同时重新生成 src/libs/
 # ---- 依赖升级（禁止裸 pnpm update / cargo update，必须经以下脚本以触发对齐检查） ----
 pnpm update:frontend               # 仅前端：caret 范围内升级（不跨 major）
 pnpm update:backend                # 仅后端：semver 兼容范围内升级（不跨 major）
-pnpm update:all                    # 双端一起升 + check:sync 对齐检查；之后必跑 validate，单独提交 chore(deps:update)
+pnpm update:all                    # 双端一起升 + check:sync 对齐检查（含 Node/pnpm/Rust 与 CI）；之后必跑 validate，单独提交 chore(deps:update)
 
 # ---- 依赖安全审计（可选，不纳入 CI 强制门禁） ----
 pnpm audit                         # 前端依赖高危漏洞检查（可选）
@@ -65,7 +65,7 @@ pnpm release                       # bumpp 联动升级三处版本号（package
 
 ## 命令契约流程
 
-有对应业务时 `features/<name>.rs` 实现业务（`features/mod.rs` 声明 `pub mod <name>;`），无对应业务（纯通用能力）直接调 `cores/` → `commands/<name>.rs` 薄封装（`CommandResult` + 双注解 `#[tauri::command]` / `#[specta::specta]` + 进 `collect_commands!`）→ `cargo test` 重生成 `bindings.ts` → 前端链式 API 调用 → 联调。
+有对应业务时 `features/<name>.rs` 实现业务（`features/mod.rs` 声明 `pub mod <name>;`），无对应业务（纯通用能力）直接调 `cores/` → `commands/<name>.rs` 薄封装（`CommandResult` + `#[tauri::command]` + 进 `collect_commands!`）→ `cargo test` 重生成 `bindings.ts` → 前端链式 API 调用 → 联调。
 
 禁止跳过生成步骤直接改代码：必须先改 `commands/`（有对应业务时先改 `features/` 对应业务文件），再 `cargo test` 重生成 `bindings.ts`，最后改前端调用；禁止手改 `bindings.ts`。
 

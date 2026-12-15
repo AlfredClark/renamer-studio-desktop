@@ -2,54 +2,91 @@
 
 import { invoke as __TAURI_INVOKE } from "@tauri-apps/api/core";
 import type { InvokeOptions } from "@tauri-apps/api/core";
+import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
-	/**  读取完整应用配置；各字段缺失或无法识别时逐项回落默认值 */
+	/** 读取完整应用配置；各字段缺失或无法识别时逐项回落默认值 */
 	getConfig: (options?: InvokeOptions) => __TAURI_INVOKE<Config_Serialize>("get_config", undefined, options),
-	/**  重置全部已知配置项为默认值，返回写后的完整配置 */
+	/** 重置全部已知配置项为默认值，返回写后的完整配置 */
 	resetConfig: (options?: InvokeOptions) => __TAURI_INVOKE<Config_Serialize>("reset_config", undefined, options),
 	/**
-	 *  局部更新配置：只写提交的字段，返回写后的完整配置（前端据此回写内存态，无需再读一次）。
-	 *  界面语言亦经此切换——运行时 `rust_i18n` 由 `config::apply_runtime_effects` 统一同步。
+	 * 局部更新配置：只写提交的字段，返回写后的完整配置（前端据此回写内存态，无需再读一次）。
+	 * 界面语言亦经此切换——运行时 `rust_i18n` 由 `config::apply_runtime_effects` 统一同步。
 	 */
 	updateConfig: (patch: ConfigPatch_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<Config_Serialize>("update_config", { patch }, options),
-	/**  列出常用操作元数据（保存时间倒序），目录不存在时返回空列表 */
+	/** 列出常用操作元数据（保存时间倒序），目录不存在时返回空列表 */
 	listFavorites: (options?: InvokeOptions) => __TAURI_INVOKE<FavoriteMeta[]>("list_favorites", undefined, options),
-	/**  列出常用操作详情（含规则，供常用页展示与首页导入） */
+	/** 列出常用操作详情（含规则，供常用页展示与首页导入） */
 	listFavoriteDetails: (options?: InvokeOptions) => __TAURI_INVOKE<Favorite[]>("list_favorite_details", undefined, options),
-	/**  保存常用操作；重名且未确认覆盖时报错，由前端先确认 */
+	/** 保存常用操作；重名且未确认覆盖时报错，由前端先确认 */
 	saveFavorite: (name: string, rules: RenameRule[], overwrite: boolean, options?: InvokeOptions) => __TAURI_INVOKE<SaveFavoriteResult>("save_favorite", { name, rules, overwrite }, options),
-	/**  校验规则可用性（无需文件）：供编辑器实时提示与保存门禁 */
+	/** 校验规则可用性（无需文件）：供编辑器实时提示与保存门禁 */
 	validateRules: (rules: RenameRule[], options?: InvokeOptions) => __TAURI_INVOKE<RuleValidity[]>("validate_rules", { rules }, options),
-	/**  删除指定常用及其文件；不存在返回假（幂等） */
+	/** 删除指定常用及其文件；不存在返回假（幂等） */
 	deleteFavorite: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("delete_favorite", { name }, options),
-	/**  计算预览：规则按序作用于主名，扩展名保持不变；非法正则的规则整条跳过 */
+	/** 计算预览：规则按序作用于主名，扩展名保持不变；非法正则的规则整条跳过 */
 	previewNames: (files: FileItem_Deserialize[], rules: RenameRule[], options?: InvokeOptions) => __TAURI_INVOKE<PreviewReport>("preview_names", { files, rules }, options),
-	/**  应用重命名：权威复算 → 期望比对 → 预检 → 逐项改名，任一步中止即零写盘 */
+	/** 应用重命名：权威复算 → 期望比对 → 预检 → 逐项改名，任一步中止即零写盘 */
 	applyRename: (files: FileItem_Deserialize[], rules: RenameRule[], expected: ExpectedName[], options?: InvokeOptions) => __TAURI_INVOKE<ApplyReport_Serialize>("apply_rename", { files, rules, expected }, options),
-	/**  采集运行平台信息；单项缺失时回落 `"unknown"`，绝不抛错 */
+	/** 采集运行平台信息；单项缺失时回落 `"unknown"`，绝不抛错 */
 	getSystemInfo: (options?: InvokeOptions) => __TAURI_INVOKE<SystemInfo>("get_system_info", undefined, options),
-	/**  真退出应用进程；调用后进程结束，结果体永不可达（按 `CommandResult<()>` 保持命令类型统一） */
+	/** 真退出应用进程；调用后进程结束，结果体永不可达（按 `CommandResult<()>` 保持命令类型统一） */
 	quitApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("quit_app", undefined, options),
-	/**  在系统文件管理器中打开日志目录 */
+	/** 在系统文件管理器中打开日志目录 */
 	openLogDir: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_log_dir", undefined, options),
-	/**  在系统文件管理器中打开配置目录（`config.json` 所在目录） */
+	/** 在系统文件管理器中打开配置目录（`config.json` 所在目录） */
 	openConfigDir: (options?: InvokeOptions) => __TAURI_INVOKE<null>("open_config_dir", undefined, options),
-	/**  复制系统信息到剪贴板；文本由后端组装，前端只调命令 */
+	/** 复制系统信息到剪贴板；文本由后端组装，前端只调命令 */
 	copySystemInfo: (options?: InvokeOptions) => __TAURI_INVOKE<null>("copy_system_info", undefined, options),
-	/**  检查更新；无新版返回 `None`（仅桌面端有更新能力） */
+	/** 检查更新；无新版返回 `None`（仅桌面端有更新能力） */
 	checkUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<UpdateInfo_Serialize | null>("check_update", undefined, options),
 	/**
-	 *  下载并安装更新，进度经 `app-updater-progress` 事件推送；
-	 *  装完不自动重启，由前端手动触发（仅桌面端有更新能力）
+	 * 下载并安装更新，进度经 `app-updater-progress` 事件推送；
+	 * 装完不自动重启，由前端手动触发（仅桌面端有更新能力）
 	 */
 	downloadAndInstallUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<null>("download_and_install_update", undefined, options),
 	/**
-	 *  重启应用以完成更新；桌面端本命令不返回，前端调用时不要 `await`
-	 *  （移动端返回错误，前端经 `.failed()` 处理）
+	 * 重启应用以完成更新；桌面端本命令不返回，前端调用时不要 `await`
+	 * （移动端返回错误，前端经 `.failed()` 处理）
 	 */
 	restartApp: (options?: InvokeOptions) => __TAURI_INVOKE<null>("restart_app", undefined, options),
+};
+
+/** Built-in Tauri events */
+export const tauriEvents = {
+	/** A window was resized. Payload: the new inner size, in physical pixels. */
+	windowResized: makeEvent<{ width: number; height: number }>("tauri://resize"),
+	/** A window moved. Payload: the new outer position, in physical pixels. */
+	windowMoved: makeEvent<{ x: number; y: number }>("tauri://move"),
+	/** The user requested that a window close. */
+	windowCloseRequested: makeEvent<null>("tauri://close-requested"),
+	/** A window was destroyed. */
+	windowDestroyed: makeEvent<null>("tauri://destroyed"),
+	/** A window gained focus. */
+	windowFocus: makeEvent<null>("tauri://focus"),
+	/** A window lost focus. */
+	windowBlur: makeEvent<null>("tauri://blur"),
+	/** The scale factor of the monitor a window is on changed. Payload: the new scale factor and inner size, in physical pixels. */
+	windowScaleFactorChanged: makeEvent<{ scaleFactor: number; size: { width: number; height: number } }>("tauri://scale-change"),
+	/** The system or window theme changed. */
+	windowThemeChanged: makeEvent<"light" | "dark">("tauri://theme-changed"),
+	/** A window was created. */
+	windowCreated: makeEvent<{ label: string }>("tauri://window-created"),
+	/** A window's event loop was suspended. Mobile only. */
+	windowSuspended: makeEvent<null>("tauri://suspended"),
+	/** A window's event loop was resumed. Mobile only. */
+	windowResumed: makeEvent<null>("tauri://resumed"),
+	/** A webview was created. */
+	webviewCreated: makeEvent<{ label: string }>("tauri://webview-created"),
+	/** The user dragged files onto a window. Payload: the dragged paths and the pointer position. */
+	dragEnter: makeEvent<{ paths: string[]; position: { x: number; y: number } }>("tauri://drag-enter"),
+	/** The user is moving dragged files over a window. Payload: the pointer position. */
+	dragOver: makeEvent<{ position: { x: number; y: number } }>("tauri://drag-over"),
+	/** The user dropped files onto a window. Payload: the dropped paths and the pointer position. */
+	dragDrop: makeEvent<{ paths: string[]; position: { x: number; y: number } }>("tauri://drag-drop"),
+	/** The drag operation left a window or was cancelled. */
+	dragLeave: makeEvent<null>("tauri://drag-leave"),
 };
 
 /* Types */
@@ -740,3 +777,29 @@ export type WidthMode =
 "to-half" | 
 /**  转全角 */
 "to-full";
+
+/* Tauri Specta runtime */
+type EventEmit<T> = [T] extends [null] ? () => Promise<void> : (payload: T) => Promise<void>;
+
+type EventEmitTo<T> = [T] extends [null] ? (target: __TAURI_EVENT.EventTarget | string) => Promise<void> : (target: __TAURI_EVENT.EventTarget | string, payload: T) => Promise<void>;
+
+function makeEvent<TListen, TEmit = TListen>(name: string, serialize?: (payload: TEmit) => unknown, deserialize?: (payload: any) => TListen) {
+    const mapEvent = (cb: __TAURI_EVENT.EventCallback<TListen>) => (event: __TAURI_EVENT.Event<any>) => cb({ ...event, payload: deserialize ? deserialize(event.payload) : event.payload });
+    const mapPayload = (payload: TEmit) => serialize ? serialize(payload) : payload;
+
+    const base = {
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => __TAURI_EVENT.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => __TAURI_EVENT.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => __TAURI_EVENT.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    };
+
+    const fn = (target: import("@tauri-apps/api/webview").Webview | import("@tauri-apps/api/window").Window) => ({
+        listen: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.listen(name, mapEvent(cb)),
+        once: (cb: __TAURI_EVENT.EventCallback<TListen>) => target.once(name, mapEvent(cb)),
+        emit: ((payload: TEmit) => target.emit(name, mapPayload(payload)) as unknown) as EventEmit<TEmit>,
+        emitTo: ((to: __TAURI_EVENT.EventTarget | string, payload: TEmit) => target.emitTo(to, name, mapPayload(payload)) as unknown) as EventEmitTo<TEmit>
+    });
+
+    return Object.assign(fn, base);
+}

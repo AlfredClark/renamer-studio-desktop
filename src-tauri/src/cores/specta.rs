@@ -10,7 +10,9 @@ pub fn init_builder() -> Builder<tauri::Wry> {
 
 /// 挂载事件系统；命令处理器由 `lib.rs` 的 `invoke_handler` 挂载
 pub fn setup(app: &tauri::App, builder: &Builder<tauri::Wry>) {
-    builder.mount_events(app);
+    builder
+        .mount_events(app)
+        .expect("Failed to mount specta events");
 }
 
 #[cfg(test)]

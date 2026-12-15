@@ -41,7 +41,7 @@
 > 每条都是硬约束；机制细节与原因见 `docs/ARCHITECTURE.md` 的「设计不变量与原因」。
 
 1. **分层单向依赖：** `Svelte 组件 → libs/commands（链式 API）→ commands/（Rust 薄封装）→ features/ · cores/`，禁止反向调用与跨层跳跃（如组件裸 `invoke`、命令层写业务逻辑）。纯前端 UI 偏好走 `localStorage` 是有意例外，不经 commands 链。
-2. **前后端契约优先：** 改命令必须先改 `commands/`（有对应业务时先改 `features/` 对应业务文件）（`#[tauri::command]` + `#[specta::specta]` + `collect_commands!`），再 `cargo test` 重生成 `bindings.ts`，最后改前端调用。禁止手改 `bindings.ts`、禁止跳过重生成直接改前端。
+2. **前后端契约优先：** 改命令必须先改 `commands/`（有对应业务时先改 `features/` 对应业务文件）（`#[tauri::command]` + `collect_commands!`），再 `cargo test` 重生成 `bindings.ts`，最后改前端调用。禁止手改 `bindings.ts`、禁止跳过重生成直接改前端。
 3. **状态归属：** Svelte 5 runes（`$state` / `$props` / `$effect`）优先，禁用旧式 store；页面私有状态用局部 state，跨页面共享才考虑提升。主题经 `mode-watcher` 全局管理，语言归后端 `config.json`，禁止各页面自建。
 4. **错误处理分层：** `features/` 返回业务错误 → `commands/` 转 `CommandResult`（错误统一 `CommandError::Internal(...)`，`anyhow::Error` 经已有 `From` 自动转换）→ 前端经链式 API 处理。关键取值用 `.result()` 按 `status` 分支（`.value()` 的回落会把失败与空数据压成同一个值）；回调内只做幂等赋值 / toast 且保证不抛错；多步分支 / 跨状态机流转必须 `result()` 后置分支。未注册 `.failed()` 的失败会自动经 plugin-log 上报，不会静默丢失；多个业务通用的逻辑抽取到 `cores/`，不散落在各业务文件中。
 5. **配置唯一来源与迁移：** Paraglide 编译选项唯一来源 `src/libs/i18n/project.inlang/paraglide.config.ts`；路径别名唯一来源 `package.json` 的 `imports`；新增外部 URL 同步 `capabilities/*.json` 与 CSP；新增 / 变更配置项必须同步 `cores/config.rs` 的 `CURRENT_SCHEMA_VERSION` 与 `MIGRATIONS` 迁移链，配置写入只走 `update` / `save_locale` / `migrate` 三入口；新增 / 变更配置项时对照 `docs/ARCHITECTURE.md` 的「成对维护的配置」表。
@@ -148,7 +148,7 @@ CI 流程与提交钩子细节见 `docs/WORKFLOW.md`。
 
 > 本规范哪些条目由机器强制、哪些只是默认约定，改动时同步更新对应文档与门禁配置。
 
-1. **机器强制（违反即红）：** CI 步骤（prettier / ESLint / svelte-check / vitest / build，`cargo fmt --check` / clippy `-D warnings` / `cargo test` / `bindings.ts` 同步校验）、提交钩子（commitlint 与 lint-staged）、`i18n:compile` 生成物一致性、`check:sync` 三项对齐（TypeScript 版本 / 插件前后端版本 / 路径别名）。
+1. **机器强制（违反即红）：** CI 步骤（prettier / ESLint / svelte-check / vitest / build，`cargo fmt --check` / clippy `-D warnings` / `cargo test` / `bindings.ts` 同步校验）、提交钩子（commitlint 与 lint-staged）、`i18n:compile` 生成物一致性、`check:sync` 成对配置对齐（TypeScript 版本 / Tauri 插件前后端版本 / Node、pnpm、Rust 与 CI / 路径别名）。
 2. **默认约定（评审与智能体默认遵循，可改）：** 「架构不变量」中的分层与边界、代码风格中的命名与函数规模、提交流程、测试范围。
 3. **不降级：** 安全红线；`bindings.ts` / `paraglide/` 生成物禁手改；命令契约流程。
 

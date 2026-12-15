@@ -7,7 +7,6 @@ use crate::features::rename::{
 
 /// 计算预览：规则按序作用于主名，扩展名保持不变；非法正则的规则整条跳过
 #[tauri::command]
-#[specta::specta]
 #[allow(clippy::needless_pass_by_value)]
 pub fn preview_names(files: Vec<FileItem>, rules: Vec<RenameRule>) -> CommandResult<PreviewReport> {
     Ok(rename::preview_names(&files, &rules))
@@ -15,7 +14,6 @@ pub fn preview_names(files: Vec<FileItem>, rules: Vec<RenameRule>) -> CommandRes
 
 /// 应用重命名：权威复算 → 期望比对 → 预检 → 逐项改名，任一步中止即零写盘
 #[tauri::command]
-#[specta::specta]
 #[allow(clippy::needless_pass_by_value)]
 pub fn apply_rename(
     files: Vec<FileItem>,

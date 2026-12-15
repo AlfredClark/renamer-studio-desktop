@@ -17,7 +17,7 @@
 
 ## 快速开始
 
-需要 Node >= 26、pnpm@12.26.0 与锁定的 Rust 工具链
+需要 Node >= 26.15.0 < 27、pnpm@12.29.0 与锁定的 Rust 工具链
 
 ```bash
 pnpm install

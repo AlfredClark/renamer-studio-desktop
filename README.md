@@ -17,7 +17,7 @@ Select files → combine rules → review every new name → apply once
 
 ## Quickstart
 
-Requires Node >= 26, pnpm@12.26.0, and the pinned Rust toolchain
+Requires Node >= 26.15.0 < 27, pnpm@12.29.0, and the pinned Rust toolchain
 
 ```bash
 pnpm install

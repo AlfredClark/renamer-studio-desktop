@@ -38,9 +38,9 @@ rust-i18n = "4.2.1"
 chrono = "0.4.45"
 log = "0.4.34"
 thiserror = "2"
-specta = "=2.0.0-rc.28"
-specta-typescript = "=0.0.15"
-tauri-specta = { version = "=2.0.0-rc.29", features = ["javascript", "typescript"] }
+specta = "=2.0.0-rc.29"
+specta-typescript = "=0.0.16"
+tauri-specta = { version = "=2.0.0-rc.30", features = ["javascript", "typescript"] }
 anyhow = "1.0.104"
 tauri-plugin-system-fonts = "2.0.2"
 tauri-plugin-clipboard-manager = "2"
