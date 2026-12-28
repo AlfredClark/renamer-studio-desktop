@@ -221,7 +221,7 @@
       <div class="px-4 py-2">
         <div class="flex flex-col gap-1">
           {#each rows as row (row.id)}
-            {@const dir = dirs.get(row.id) ?? ""}
+            {const dir = $derived(dirs.get(row.id) ?? "")}
             <div
               class="grid items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted {row.conflicts
                 .length > 0
@@ -239,10 +239,14 @@
               {/if}
               <div class="flex min-w-0 items-center gap-1">
                 <span
-                  class="min-w-0 flex-1 truncate text-sm tabular-nums"
-                  class:text-destructive={row.conflicts.length > 0}
-                  class:text-muted-foreground={row.conflicts.length === 0 &&
-                    row.preview === row.original}
+                  class={[
+                    "min-w-0 flex-1 truncate text-sm tabular-nums",
+                    {
+                      "text-destructive": row.conflicts.length > 0,
+                      "text-muted-foreground":
+                        row.conflicts.length === 0 && row.preview === row.original,
+                    },
+                  ]}
                   title={row.preview}
                 >
                   {row.preview}

@@ -59,7 +59,7 @@
       <Trash2 />
     </Button>
   </div>
-  <div class="mt-2" class:opacity-50={!rule.enabled}>
+  <div class={["mt-2", { "opacity-50": !rule.enabled }]}>
     <RuleFields {rule} {validity} {onUpdate} />
   </div>
 </div>
